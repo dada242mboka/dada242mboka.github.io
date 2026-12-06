@@ -2,7 +2,7 @@
 {
   "name": "Munu",
   "short_name": "Munu",
-  "description": "Application Munu
+  "description": "Application Munu - Actualités et rencontres",
   "start_url": "/index.html",
   "scope": "/Munu/",
   "display": "standalone",
