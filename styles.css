@@ -449,6 +449,8 @@ button { cursor: pointer; }
 .discussion-setting-row strong { font-size: 13px; }
 .discussion-setting-row small { margin-top: 4px; color: var(--muted); font-size: 11px; }
 .conversation-contact { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.chat-profile-link { padding: 0; border: 0; color: var(--ink); background: transparent; font: inherit; text-align: left; }
+.chat-profile-link:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; border-radius: 12px; }
 .conversation-contact strong, .conversation-contact small { display: block; }
 .conversation-contact strong { font-size: 14px; }
 .conversation-contact small { margin-top: 3px; color: var(--muted); font-size: 11px; }

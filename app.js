@@ -22,6 +22,7 @@ const state = {
   authError: "",
   dashboardView: "menu",
   viewedProfile: null,
+  profileReturnConversation: null,
   profileName: "Lina",
   profileBio: "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿",
   profileSeed: "Lina",
@@ -1009,6 +1010,7 @@ function dashboard() {
   `);
   document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
     state.viewedProfile = null;
+    state.profileReturnConversation = null;
     state.dashboardView = btn.dataset.view;
     document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
@@ -1245,7 +1247,11 @@ function searchView() {
 }
 
 function friendProfileView(person) {
-  const interests = person.interests.map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
+  const interests = (person.interests || []).map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
+  const age = Number.isInteger(person.age) ? `, ${person.age} <span>ans</span>` : "";
+  const distance = Number.isFinite(person.distance)
+    ? `<p class="friend-profile-distance"><strong>Distance</strong> · ${escapeHTML(formatDistance(person.distance))}</p>`
+    : "";
   return `<div class="friend-profile">
     <div class="friend-profile-topbar">
       <button class="friend-profile-back" id="friend-profile-back" type="button" aria-label="${escapeHTML(translateText("Retour"))}">‹</button>
@@ -1253,9 +1259,9 @@ function friendProfileView(person) {
     </div>
     <section class="profile-hero friend-profile-hero">
       <img src="${escapeHTML(personAvatar(person))}" alt="${escapeHTML(person.name)}">
-      <h3>${escapeHTML(person.name)}, ${person.age} <span>ans</span></h3>
-      <p>${escapeHTML(person.bio || "Aucune biographie renseignée.")}</p>
-      <p class="friend-profile-distance"><strong>Distance</strong> · ${escapeHTML(formatDistance(person.distance))}</p>
+      <h3>${escapeHTML(person.name)}${age}</h3>
+      ${person.bio ? `<p>${escapeHTML(person.bio)}</p>` : ""}
+      ${distance}
       ${interests ? `<div class="profile-tags"><strong class="friend-profile-interests">Centres d’intérêt</strong>${interests}</div>` : ""}
       <div class="friend-profile-actions">
         ${person.friendshipStatus === "friends"
@@ -1268,8 +1274,11 @@ function friendProfileView(person) {
 
 function bindFriendProfileActions(view, person) {
   view.querySelector("#friend-profile-back").onclick = () => {
+    const returnConversation = state.profileReturnConversation;
+    state.profileReturnConversation = null;
     state.viewedProfile = null;
     renderDashboardView();
+    if (returnConversation) openConversation(returnConversation.person, returnConversation.conversationId);
   };
   const messageButton = view.querySelector("#friend-profile-message");
   if (messageButton) {
@@ -2520,10 +2529,10 @@ async function openConversation(person, conversationId = null) {
   }
   const wallpaperId = state.conversationWallpapers[person.name] || "classic";
   const modal = createModal(person.name, `
-    <div class="conversation-contact">
+    <button class="conversation-contact chat-profile-link" type="button" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
       <img src="${escapeHTML(personAvatar(person))}" alt="">
       <span><strong>${escapeHTML(person.name)}</strong><small>Messages privés</small></span>
-    </div>
+    </button>
     <div class="wallpaper-control">
       <strong>Fond d’écran</strong>
       <div class="wallpaper-choices" role="group" aria-label="Choisir le fond d’écran de la discussion avec ${escapeHTML(person.name)}">
@@ -2564,6 +2573,31 @@ async function openConversation(person, conversationId = null) {
       state.activeChatChannel = null;
     }
   };
+  modal.querySelector(".chat-profile-link").onclick = () => {
+    const nearbyProfile = state.nearbyProfiles.find(profile => String(profile.id) === String(person.id));
+    state.viewedProfile = {
+      ...(nearbyProfile || {}),
+      id: person.id,
+      name: person.name,
+      avatarUrl: person.avatarUrl || (nearbyProfile && nearbyProfile.avatarUrl) || personAvatar(person),
+      seed: person.name,
+      friendshipStatus: "friends",
+      interests: nearbyProfile ? nearbyProfile.interests : []
+    };
+    state.profileReturnConversation = {
+      person: {
+        id: person.id,
+        name: person.name,
+        avatarUrl: personAvatar(person),
+        seed: person.name
+      },
+      conversationId
+    };
+    state.dashboardView = "search";
+    closeChat();
+    modal.remove();
+    renderDashboardView();
+  };
   modal.querySelector(".modal-close").addEventListener("click", closeChat);
   modal.addEventListener("click", event => { if (event.target === modal) closeChat(); });
   modal.querySelector("#chat-compose").onsubmit = async event => {
@@ -2584,6 +2618,7 @@ async function openConversation(person, conversationId = null) {
     await loadConversationMessages(conversationId, thread);
   };
   await loadConversationMessages(conversationId, thread);
+  if (!modal.isConnected) return;
   state.activeChatChannel = supabaseClient
     .channel(`munu-chat-${conversationId}`)
     .on("postgres_changes", {
