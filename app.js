@@ -1,5 +1,7 @@
 const app = document.querySelector("#app");
 const supabaseClient = window.munuSupabase || null;
+let mediaExpiryToastTimer = null;
+let mediaExpiryToast = null;
 
 const savedLanguage = localStorage.getItem("munu-language");
 const languagePromptPending = savedLanguage !== "fr" && savedLanguage !== "en";
@@ -26,6 +28,13 @@ const state = {
   profileImageData: "",
   profileAvatarPath: "",
   profileVisibility: "everyone",
+  profileTab: "posts",
+  profilePosts: [],
+  profilePostsLoading: false,
+  profilePostsError: "",
+  profileReels: [],
+  profileReelsLoading: false,
+  profileReelsError: "",
   friendCount: 0,
   autoScan: localStorage.getItem("munu-auto-scan") !== "false",
   allowMessages: true,
@@ -117,7 +126,6 @@ const englishText = {
   "Créer un avatar": "Create an avatar",
   "Ajouter une photo de profil": "Add a profile photo",
   "Passer pour plus tard": "Skip for now",
-  "Pour vous": "For you",
   "Actualités": "News",
   "Actualités selon vos centres d’intérêt": "News based on your interests",
   "Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.": "Topics selected in your profile refresh automatically. Articles expire after 24 hours.",
@@ -160,6 +168,19 @@ const englishText = {
   "Ajouter": "Add friend",
   "Demande envoyée": "Request sent",
   "Aucune publication pour le moment.": "No posts yet.",
+  "Aucune photo publiée pour le moment.": "No photos posted yet.",
+  "Publier une photo": "Post a photo",
+  "Ajouter une photo": "Add a photo",
+  "Choisir une image": "Choose an image",
+  "Votre photo sera publiée sur votre profil.": "Your photo will be posted to your profile.",
+  "Légende facultative...": "Add a caption (optional)...",
+  "La photo doit faire 5 Mo maximum.": "The photo must be 5 MB or smaller.",
+  "Formats acceptés : JPG, PNG ou WebP.": "Accepted formats: JPG, PNG or WebP.",
+  "Impossible de publier la photo : ": "Could not post photo: ",
+  "Impossible de charger les photos : ": "Could not load photos: ",
+  "Chargement de vos photos...": "Loading your photos...",
+  "Publication photo": "Photo post",
+  "Photo publiée": "Photo posted",
   "Chargement des discussions...": "Loading chats...",
   "Chargement des messages...": "Loading messages...",
   "Vos discussions avec vos amis apparaîtront ici.": "Your chats with friends will appear here.",
@@ -192,11 +213,8 @@ const englishText = {
   "Modifier": "Edit",
   "Paramètres": "Settings",
   "Fermer": "Close",
-  "Favoris": "Favorites",
   "Mes réels": "My reels",
   "Apparence": "Appearance",
-  "Mentions": "Tagged",
-  "Ouvrir les réels": "Open reels",
   "Paramètres du profil": "Profile settings",
   "Enregistrer les modifications": "Save changes",
   "Importer une image ou choisir un avatar": "Upload an image or choose an avatar",
@@ -243,7 +261,7 @@ const englishText = {
   "Durée et droits :": "Retention and your rights:",
   "dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à": "In the final service, data should be kept only as long as necessary and then deleted in line with applicable obligations. To request access, correction or deletion of data, or withdraw consent, email",
   "Données et stockage :": "Data and storage:",
-  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos de profil sont conservées dans un stockage privé et fournies sous forme de liens temporaires aux personnes autorisées à voir le profil. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Profile photos are kept in private storage and served as temporary links to people allowed to view the profile. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
+  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos de profil, photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Profile photos, published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
   "Actualités :": "News:",
   "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews via Supabase pour rechercher ces articles; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs et les articles s’ouvrent sur leur source originale.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to news sources through Supabase (GNews, or RFI’s RSS feed for French-language music); account identifiers, messages and location are not included. Articles open at their original sources.",
   "Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.": "This information is a draft, not legal advice. Before launch, it must be reviewed and completed with the official publisher, hosting provider, retention periods and actual data processing activities.",
@@ -290,7 +308,8 @@ const englishText = {
   "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿": "Curious about the neighborhood · always up for discovering a new spot 🌿",
   "Vos amis acceptés peuvent voir vos réels.": "Only your accepted friends can see your reels.",
   "Publier un réel": "Post a reel",
-  "Choisir une vidéo": "Choose a video",
+  "Ajouter une vidéo": "Add a video",
+  "Changer la vidéo": "Change video",
   "Aucune vidéo sélectionnée": "No video selected",
   "Ajoutez une vidéo MP4 ou WebM jusqu’à 50 Mo. Maximum 60 secondes.": "Upload an MP4 or WebM video up to 50 MB. Maximum 60 seconds.",
   "Ajouter une légende...": "Add a caption...",
@@ -298,6 +317,8 @@ const englishText = {
   "Chargement des réels...": "Loading reels...",
   "Chargement des commentaires...": "Loading comments...",
   "Aucun réel de vos amis pour le moment.": "No reels from your friends yet.",
+  "Vous n’avez publié aucun réel pour le moment.": "You haven’t posted any reels yet.",
+  "Chargement de vos réels...": "Loading your reels...",
   "Publication en cours...": "Posting...",
   "Impossible de charger les réels : ": "Could not load reels: ",
   "Impossible de charger les commentaires : ": "Could not load comments: ",
@@ -314,7 +335,17 @@ const englishText = {
   "Commenter": "Comment",
   "Écrire un commentaire...": "Write a comment...",
   "Aucun commentaire pour le moment.": "No comments yet.",
-  "Publier": "Post"
+  "Publier": "Post",
+  "Vos médias seront automatiquement supprimés du serveur après 24 heures.": "Your media will be automatically deleted from the server after 24 hours.",
+  "Options de la publication": "Post options",
+  "Options du réel": "Reel options",
+  "Supprimer": "Delete",
+  "Supprimer cette publication ? Cette action est irréversible.": "Delete this post? This cannot be undone.",
+  "Suppression en cours...": "Deleting...",
+  "Publication introuvable.": "Post not found.",
+  "Cette publication a déjà été supprimée.": "This post has already been deleted.",
+  "Impossible de supprimer la photo : ": "Could not delete the photo: ",
+  "Impossible de supprimer le réel : ": "Could not delete the reel: "
 };
 
 function translateText(value) {
@@ -335,6 +366,119 @@ function translateText(value) {
     if (pattern.test(value)) return value.replace(pattern, replacement);
   }
   return value;
+}
+
+function showMediaExpiryNotice() {
+  if (!mediaExpiryToast) {
+    mediaExpiryToast = document.createElement("div");
+    mediaExpiryToast.className = "media-expiry-toast";
+    mediaExpiryToast.setAttribute("role", "status");
+    mediaExpiryToast.setAttribute("aria-live", "polite");
+    document.body.appendChild(mediaExpiryToast);
+  }
+  mediaExpiryToast.textContent = translateText("Vos médias seront automatiquement supprimés du serveur après 24 heures.");
+  mediaExpiryToast.classList.add("visible");
+  if (mediaExpiryToastTimer) window.clearTimeout(mediaExpiryToastTimer);
+  mediaExpiryToastTimer = window.setTimeout(() => {
+    if (mediaExpiryToast) mediaExpiryToast.classList.remove("visible");
+    mediaExpiryToastTimer = null;
+  }, 4000);
+}
+
+function closeMediaMenus(container) {
+  container.querySelectorAll(".media-more-menu").forEach(menu => {
+    menu.hidden = true;
+    const button = menu.parentElement.querySelector(".media-more-btn");
+    if (button) button.setAttribute("aria-expanded", "false");
+  });
+}
+
+function bindMediaOverflowMenus(container) {
+  container.querySelectorAll(".media-more-btn").forEach(button => {
+    button.onclick = event => {
+      event.stopPropagation();
+      const menu = button.parentElement.querySelector(".media-more-menu");
+      const shouldOpen = menu.hidden;
+      closeMediaMenus(container);
+      menu.hidden = !shouldOpen;
+      button.setAttribute("aria-expanded", String(shouldOpen));
+    };
+  });
+  container.querySelectorAll(".media-delete-btn").forEach(button => {
+    button.onclick = async event => {
+      event.stopPropagation();
+      const media = button.closest("[data-media-kind]");
+      if (!media || !window.confirm(translateText("Supprimer cette publication ? Cette action est irréversible."))) return;
+      const mediaKind = media.dataset.mediaKind;
+      const mediaId = media.dataset.mediaId;
+      const status = media.querySelector(".media-delete-status, .reel-card-status");
+      const originalLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = translateText("Suppression en cours...");
+      closeMediaMenus(container);
+      if (status) status.textContent = "";
+      try {
+        await deleteOwnMedia(mediaKind, mediaId, button);
+      } catch (error) {
+        if (status) {
+          status.textContent = translateText(mediaKind === "photo" ? "Impossible de supprimer la photo : " : "Impossible de supprimer le réel : ") + error.message;
+        }
+        button.disabled = false;
+        button.textContent = originalLabel;
+      }
+    };
+  });
+  container.onclick = event => {
+    if (!event.target.closest(".media-more-wrap")) closeMediaMenus(container);
+  };
+}
+
+async function deleteOwnMedia(mediaKind, mediaId, actionButton) {
+  if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+  if (mediaKind === "photo") {
+    const post = state.profilePosts.find(item => item.id === mediaId);
+    if (!post) throw new Error(translateText("Publication introuvable."));
+    const { error: storageError } = await supabaseClient.storage
+      .from("munu-photo-posts")
+      .remove([post.image_path]);
+    if (storageError) throw storageError;
+    const { data, error } = await supabaseClient
+      .from("photo_posts")
+      .delete()
+      .eq("id", mediaId)
+      .eq("user_id", state.user.id)
+      .select("id");
+    if (error) throw error;
+    if (!data || !data.length) throw new Error(translateText("Cette publication a déjà été supprimée."));
+    state.profilePosts = state.profilePosts.filter(item => item.id !== mediaId);
+    const profileContent = actionButton.closest("#profile-content");
+    if (profileContent) renderProfileContent(profileContent);
+    const postCount = document.querySelector(".profile-post-count");
+    if (postCount) postCount.textContent = String(state.profilePosts.length);
+    return;
+  }
+
+  if (mediaKind !== "reel") throw new Error(translateText("Publication introuvable."));
+  const reel = state.profileReels.find(item => item.reel_id === mediaId);
+  const card = actionButton.closest(".reel-card");
+  const videoPath = reel && reel.video_path ? reel.video_path : card && card.dataset.videoPath;
+  if (!videoPath) throw new Error(translateText("Publication introuvable."));
+  const { error: storageError } = await supabaseClient.storage
+    .from("munu-reels")
+    .remove([videoPath]);
+  if (storageError) throw storageError;
+  const { data, error } = await supabaseClient
+    .from("reels")
+    .delete()
+    .eq("id", mediaId)
+    .eq("user_id", state.user.id)
+    .select("id");
+  if (error) throw error;
+  if (!data || !data.length) throw new Error(translateText("Cette publication a déjà été supprimée."));
+  state.profileReels = state.profileReels.filter(item => item.reel_id !== mediaId);
+  const profileContent = actionButton.closest("#profile-content");
+  if (profileContent) renderProfileContent(profileContent);
+  else if (card) card.remove();
 }
 
 function translateDom(root) {
@@ -379,7 +523,7 @@ function escapeHTML(value) {
 }
 
 function brandMarkup() {
-  return `<div class="brand"><div class="brand-mark"><img src="image_89973a80.jpg" alt=""></div><div class="brand-name">Munu</div></div>`;
+  return `<div class="brand"><div class="brand-mark"><img src="image_89973a80.png" alt=""></div><div class="brand-name">Munu</div></div>`;
 }
 
 const avatar = (seed, bg = "d9e7db") =>
@@ -921,7 +1065,9 @@ function renderDashboardView() {
   }
   if (state.dashboardView === "profile") {
     view.innerHTML = profileView();
-    bindProfileActions();
+    bindProfileActions(view);
+    loadProfilePosts(view);
+    loadProfileReels(view);
   }
   document.querySelectorAll(".nav-item").forEach(button => {
     button.classList.toggle("active", button.dataset.view === state.dashboardView);
@@ -930,7 +1076,7 @@ function renderDashboardView() {
 }
 
 function menuView() {
-  return `<div class="view-title"><h2>Pour vous</h2><span>Actualités</span></div>
+  return `<div class="view-title"><h2>Actualités</h2></div>
     <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
     <div class="news-feed" id="news-feed" aria-live="polite">
       <p class="scan-empty-copy">Chargement des actualités...</p>
@@ -1249,14 +1395,19 @@ function reelsView() {
     <section class="reel-composer">
       <h3>Publier un réel</h3>
       <p>Vos amis acceptés peuvent voir vos réels.</p>
-      <p class="reel-upload-hint">Ajoutez une vidéo MP4 ou WebM jusqu’à 50 Mo. Maximum 60 secondes.</p>
+      <p class="reel-upload-hint" id="reel-upload-hint" role="status" hidden></p>
       <div class="reel-file-row">
-        <button class="small-btn" id="choose-reel-video" type="button">Choisir une vidéo</button>
-        <span id="reel-file-name">Aucune vidéo sélectionnée</span>
+        <button class="reel-upload-control" id="choose-reel-video" type="button">
+          <span class="reel-upload-icon" aria-hidden="true">+</span>
+          <span id="reel-file-action">Ajouter une vidéo</span>
+        </button>
+        <span id="reel-file-name" hidden></span>
         <input id="reel-file" type="file" accept="video/mp4,video/webm" hidden>
       </div>
-      <textarea id="reel-caption" maxlength="300" placeholder="Ajouter une légende..."></textarea>
-      <button class="primary-btn" id="publish-reel" type="button" disabled>Partager le réel</button>
+      <div id="reel-caption-field" hidden>
+        <textarea id="reel-caption" maxlength="300" placeholder="Ajouter une légende..."></textarea>
+      </div>
+      <button class="primary-btn" id="publish-reel" type="button" disabled hidden>Partager le réel</button>
       <p class="reel-status" id="reel-publish-status" role="status"></p>
     </section>
     <div class="reels-feed" id="reels-feed"><p class="scan-empty-copy">Chargement des réels...</p></div>`;
@@ -1265,18 +1416,67 @@ function reelsView() {
 function bindReelComposer(view) {
   const fileInput = view.querySelector("#reel-file");
   const chooseButton = view.querySelector("#choose-reel-video");
+  const fileAction = view.querySelector("#reel-file-action");
   const fileName = view.querySelector("#reel-file-name");
+  const uploadHint = view.querySelector("#reel-upload-hint");
+  const captionField = view.querySelector("#reel-caption-field");
   const publishButton = view.querySelector("#publish-reel");
   const captionInput = view.querySelector("#reel-caption");
   const status = view.querySelector("#reel-publish-status");
   let selectedFile = null;
+  let selectionVersion = 0;
+  let hintTimeout = null;
 
   chooseButton.onclick = () => fileInput.click();
-  fileInput.onchange = () => {
+  fileInput.onchange = async () => {
+    const currentSelection = ++selectionVersion;
     selectedFile = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-    fileName.textContent = selectedFile ? selectedFile.name : translateText("Aucune vidéo sélectionnée");
-    publishButton.disabled = !selectedFile;
+    const hasFile = Boolean(selectedFile);
+    fileName.hidden = !hasFile;
+    fileName.textContent = hasFile ? selectedFile.name : "";
+    fileAction.textContent = translateText(hasFile ? "Changer la vidéo" : "Ajouter une vidéo");
+    captionField.hidden = true;
+    publishButton.hidden = true;
+    publishButton.disabled = true;
     status.textContent = "";
+    uploadHint.hidden = true;
+    uploadHint.textContent = "";
+    if (hintTimeout) {
+      clearTimeout(hintTimeout);
+      hintTimeout = null;
+    }
+    if (!selectedFile) return;
+
+    try {
+      if (!["video/mp4", "video/webm"].includes(selectedFile.type)) {
+        throw new Error(translateText("Formats acceptés : MP4 ou WebM."));
+      }
+      if (selectedFile.size > 50 * 1024 * 1024) {
+        throw new Error(translateText("La vidéo doit faire 50 Mo maximum."));
+      }
+      const duration = await getVideoDuration(selectedFile);
+      if (currentSelection !== selectionVersion) return;
+      if (!Number.isFinite(duration) || duration < 1 || duration > 60) {
+        throw new Error(translateText("La vidéo doit durer entre 1 et 60 secondes."));
+      }
+      captionField.hidden = false;
+      publishButton.hidden = false;
+      publishButton.disabled = false;
+    } catch (error) {
+      if (currentSelection !== selectionVersion) return;
+      selectedFile = null;
+      fileInput.value = "";
+      fileName.textContent = "";
+      fileName.hidden = true;
+      fileAction.textContent = translateText("Ajouter une vidéo");
+      uploadHint.textContent = error.message;
+      uploadHint.hidden = false;
+      hintTimeout = window.setTimeout(() => {
+        uploadHint.textContent = "";
+        uploadHint.hidden = true;
+        hintTimeout = null;
+      }, 4000);
+    }
   };
   publishButton.onclick = async () => {
     status.textContent = "";
@@ -1325,9 +1525,14 @@ function bindReelComposer(view) {
         throw insertError;
       }
 
+      showMediaExpiryNotice();
       selectedFile = null;
       fileInput.value = "";
-      fileName.textContent = translateText("Aucune vidéo sélectionnée");
+      fileName.textContent = "";
+      fileName.hidden = true;
+      fileAction.textContent = translateText("Ajouter une vidéo");
+      captionField.hidden = true;
+      publishButton.hidden = true;
       captionInput.value = "";
       await loadReels(view);
     } catch (error) {
@@ -1408,6 +1613,8 @@ async function loadReels(view = document.querySelector("#view")) {
 
 function renderReelCard(reel) {
   const name = reel.display_name || "Membre";
+  const isOwner = Boolean(state.user && typeof reel.user_id === "string" &&
+    reel.user_id.toLowerCase() === String(state.user.id).toLowerCase());
   const avatarMarkup = reel.avatarUrl
     ? `<img class="reel-avatar" src="${escapeHTML(reel.avatarUrl)}" alt="">`
     : `<span class="reel-avatar reel-avatar-initial">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
@@ -1415,10 +1622,19 @@ function renderReelCard(reel) {
     dateStyle: "short",
     timeStyle: "short"
   });
-  return `<article class="reel-card" data-reel-id="${escapeHTML(reel.reel_id)}">
+  return `<article class="reel-card" data-reel-id="${escapeHTML(reel.reel_id)}"
+      data-media-kind="reel" data-media-id="${escapeHTML(reel.reel_id)}"
+      data-video-path="${escapeHTML(reel.video_path || "")}">
       <video class="reel-video" src="${escapeHTML(reel.videoUrl)}" controls playsinline preload="metadata"></video>
       <div class="reel-info">
-        <div class="reel-user">${avatarMarkup}<div><strong>${escapeHTML(name)}</strong><span>${escapeHTML(date)}</span></div></div>
+        <div class="reel-user">${avatarMarkup}<div><strong>${escapeHTML(name)}</strong><span>${escapeHTML(date)}</span></div>
+          ${isOwner ? `<div class="media-more-wrap">
+            <button class="media-more-btn" type="button" aria-label="Options du réel" aria-expanded="false">⋯</button>
+            <div class="media-more-menu" role="menu" hidden>
+              <button class="media-delete-btn" type="button" role="menuitem">Supprimer</button>
+            </div>
+          </div>` : ""}
+        </div>
         ${reel.caption ? `<p class="reel-caption-text">${escapeHTML(reel.caption)}</p>` : ""}
         <div class="reel-actions">
           <button class="reel-like-btn ${reel.liked_by_me ? "is-liked" : ""}" type="button"
@@ -1440,6 +1656,7 @@ function renderReelCard(reel) {
 }
 
 function bindReelCardActions(feed) {
+  bindMediaOverflowMenus(feed);
   feed.querySelectorAll(".reel-like-btn").forEach(button => {
     button.onclick = () => toggleReelLike(button);
   });
@@ -1554,14 +1771,14 @@ function profileView() {
   return `<div class="profile-topbar">
       <strong>${name.toLowerCase().replace(/\s+/g, "_")}</strong>
       <div class="profile-top-actions">
-        <button class="profile-tool-btn create-post-btn" aria-label="Ouvrir les réels">${icon("reels", 20)}</button>
+        <button class="profile-tool-btn create-post-btn" type="button" aria-label="Publier une photo"><span aria-hidden="true">+</span></button>
         <button class="profile-tool-btn" id="profile-settings" aria-label="Paramètres du profil">${icon("settings", 21)}</button>
       </div>
     </div>
     <section class="instagram-profile">
       <div class="profile-summary">
         <div class="profile-avatar-wrap"><img src="${escapeHTML(profilePhoto())}" alt="Photo de ${name}"></div>
-        <div class="profile-stat"><strong>0</strong><span>publications</span></div>
+        <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
         <div class="profile-stat"><strong>${state.friendCount}</strong><span>amis</span></div>
       </div>
       <div class="profile-bio">
@@ -1573,29 +1790,283 @@ function profileView() {
         <button class="profile-edit-btn" id="edit-profile">Modifier le profil</button>
         <button class="profile-edit-btn" id="open-profile-settings">Paramètres</button>
       </div>
+      <button class="profile-publish-action" id="profile-publish-photo" type="button"><span aria-hidden="true">+</span> Publier une photo</button>
       <div class="profile-highlights">
-        <div class="highlight"><span class="highlight-cover">${icon("heart", 21)}</span><small>Favoris</small></div>
-        <div class="highlight"><span class="highlight-cover">${icon("reels", 21)}</span><small>Mes réels</small></div>
+        <button class="highlight" id="profile-my-reels" type="button"><span class="highlight-cover">${icon("reels", 21)}</span><small>Mes réels</small></button>
         <button class="highlight" id="profile-theme"><span class="highlight-cover">${icon("settings", 21)}</span><small>Apparence</small></button>
       </div>
-      <div class="profile-tabs" aria-label="Publications du profil">
-        <button class="active" aria-label="Publications">${icon("grid", 21)}</button>
-        <button aria-label="Réels">${icon("reels", 21)}</button>
-        <button aria-label="Mentions">${icon("profile", 21)}</button>
+      <div class="profile-tabs" role="tablist" aria-label="Publications du profil">
+        <button type="button" role="tab" data-profile-tab="posts" aria-controls="profile-content" aria-selected="${state.profileTab === "posts"}" class="${state.profileTab === "posts" ? "active" : ""}" aria-label="Publications">${icon("grid", 21)}</button>
+        <button type="button" role="tab" data-profile-tab="reels" aria-controls="profile-content" aria-selected="${state.profileTab === "reels"}" class="${state.profileTab === "reels" ? "active" : ""}" aria-label="Réels">${icon("reels", 21)}</button>
       </div>
-      <p class="scan-empty-copy profile-empty-posts">Aucune publication pour le moment.</p>
+      <div class="profile-content" id="profile-content" role="tabpanel" aria-live="polite"></div>
     </section>`;
 }
 
-function bindProfileActions() {
-  document.querySelector("#edit-profile").onclick = openProfileEditor;
-  document.querySelector("#profile-settings").onclick = openProfileSettings;
-  document.querySelector("#open-profile-settings").onclick = openProfileSettings;
-  document.querySelector("#profile-theme").onclick = openThemeSettings;
-  document.querySelector(".create-post-btn").onclick = () => {
-    state.dashboardView = "reels";
-    renderDashboardView();
+function bindProfileActions(view) {
+  view.querySelector("#edit-profile").onclick = openProfileEditor;
+  view.querySelector("#profile-settings").onclick = openProfileSettings;
+  view.querySelector("#open-profile-settings").onclick = openProfileSettings;
+  view.querySelector("#profile-theme").onclick = openThemeSettings;
+  view.querySelector(".create-post-btn").onclick = () => openPhotoPostComposer(view);
+  view.querySelector("#profile-publish-photo").onclick = () => openPhotoPostComposer(view);
+  view.querySelector("#profile-my-reels").onclick = () => selectProfileTab(view, "reels", true);
+  view.querySelectorAll("[data-profile-tab]").forEach(button => {
+    button.onclick = () => selectProfileTab(view, button.dataset.profileTab);
+  });
+}
+
+function selectProfileTab(view, tab, scrollToContent = false) {
+  state.profileTab = tab;
+  view.querySelectorAll("[data-profile-tab]").forEach(button => {
+    const isActive = button.dataset.profileTab === tab;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-selected", String(isActive));
+  });
+  const content = view.querySelector("#profile-content");
+  if (content) renderProfileContent(content);
+  if (scrollToContent && content) content.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderProfileContent(content) {
+  if (state.profileTab === "posts") {
+    if (state.profilePostsLoading) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement de vos photos..."))}</p>`;
+    } else if (state.profilePostsError) {
+      content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les photos : ") + state.profilePostsError)}</p>`;
+    } else if (!state.profilePosts.length) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune photo publiée pour le moment."))}</p>`;
+    } else {
+      content.innerHTML = `<div class="profile-post-grid">${state.profilePosts.map(post => `
+        <div class="profile-post-tile-wrap" data-media-kind="photo" data-media-id="${escapeHTML(post.id)}">
+          <button class="profile-post-tile" type="button" data-post-id="${escapeHTML(post.id)}" aria-label="${escapeHTML(post.caption || "Publication photo")}">
+            <img src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Publication photo")}" loading="lazy" decoding="async">
+          </button>
+          <div class="media-more-wrap">
+            <button class="media-more-btn" type="button" aria-label="Options de la publication" aria-expanded="false">⋯</button>
+            <div class="media-more-menu" role="menu" hidden>
+              <button class="media-delete-btn" type="button" role="menuitem">Supprimer</button>
+            </div>
+          </div>
+          <p class="media-delete-status" role="status"></p>
+        </div>`).join("")}</div>`;
+      content.querySelectorAll(".profile-post-tile").forEach(button => {
+        button.onclick = () => {
+          const post = state.profilePosts.find(item => item.id === button.dataset.postId);
+          if (post) openProfilePhotoPost(post);
+        };
+      });
+      bindMediaOverflowMenus(content);
+    }
+  } else if (state.profileReelsLoading) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement de vos réels..."))}</p>`;
+  } else if (state.profileReelsError) {
+    content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les réels : ") + state.profileReelsError)}</p>`;
+  } else if (!state.profileReels.length) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Vous n’avez publié aucun réel pour le moment."))}</p>`;
+  } else {
+    content.innerHTML = `<div class="profile-own-reels">${state.profileReels.map(renderReelCard).join("")}</div>`;
+    bindReelCardActions(content);
+  }
+  translateDom(content);
+}
+
+async function loadProfilePosts(view) {
+  const content = view.querySelector("#profile-content");
+  if (!content) return;
+  state.profilePostsLoading = true;
+  state.profilePostsError = "";
+  renderProfileContent(content);
+
+  try {
+    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+    const { data, error } = await supabaseClient
+      .from("photo_posts")
+      .select("id, image_path, caption, created_at")
+      .eq("user_id", state.user.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    const profilePosts = await Promise.all((data || []).map(async post => {
+      const { data: signedImage, error: imageError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .createSignedUrl(post.image_path, 3600);
+      if (imageError) throw imageError;
+      return { ...post, imageUrl: signedImage.signedUrl };
+    }));
+    if (!view.isConnected) return;
+    state.profilePosts = profilePosts;
+    state.profilePostsLoading = false;
+    const count = view.querySelector(".profile-post-count");
+    if (count) count.textContent = String(profilePosts.length);
+    renderProfileContent(content);
+  } catch (error) {
+    if (!view.isConnected) return;
+    state.profilePostsLoading = false;
+    state.profilePostsError = error.message || "Erreur inconnue.";
+    const count = view.querySelector(".profile-post-count");
+    if (count) count.textContent = "—";
+    renderProfileContent(content);
+  }
+}
+
+async function loadProfileReels(view) {
+  const content = view.querySelector("#profile-content");
+  if (!content) return;
+  state.profileReelsLoading = true;
+  state.profileReelsError = "";
+  renderProfileContent(content);
+
+  try {
+    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+    const { data, error } = await supabaseClient.rpc("list_my_reels", { p_limit: 50 });
+    if (error) throw error;
+    const ownReels = (data || []).filter(reel =>
+      typeof reel.user_id === "string" && reel.user_id.toLowerCase() === state.user.id.toLowerCase()
+    );
+    const profileReels = await Promise.all(ownReels.map(async reel => {
+      const { data: signedVideo, error: videoError } = await supabaseClient.storage
+        .from("munu-reels")
+        .createSignedUrl(reel.video_path, 3600);
+      if (videoError) throw videoError;
+      return {
+        ...reel,
+        videoUrl: signedVideo.signedUrl,
+        avatarUrl: await resolveAvatarUrl(reel.avatar_url)
+      };
+    }));
+    if (!view.isConnected) return;
+    state.profileReels = profileReels;
+    state.profileReelsLoading = false;
+    renderProfileContent(content);
+  } catch (error) {
+    if (!view.isConnected) return;
+    state.profileReelsLoading = false;
+    state.profileReelsError = error.message || "Erreur inconnue.";
+    renderProfileContent(content);
+  }
+}
+
+function openPhotoPostComposer(view) {
+  const modal = createModal("Publier une photo", `
+    <form class="photo-post-form" id="photo-post-form">
+      <p class="photo-post-intro">Votre photo sera publiée sur votre profil.</p>
+      <label class="photo-post-picker" for="photo-post-file">
+        <span aria-hidden="true">＋</span><strong>Choisir une image</strong>
+      </label>
+      <input class="photo-post-file" id="photo-post-file" type="file" accept="image/jpeg,image/png,image/webp">
+      <div class="photo-post-preview" id="photo-post-preview" hidden>
+        <img id="photo-post-preview-image" alt="Aperçu de la photo">
+      </div>
+      <textarea id="photo-post-caption" maxlength="300" rows="3" placeholder="Légende facultative..."></textarea>
+      <p class="photo-post-error" id="photo-post-error" role="alert"></p>
+      <button class="primary-btn" id="photo-post-submit" type="submit" disabled>Publier</button>
+    </form>`);
+  const form = modal.querySelector("#photo-post-form");
+  const fileInput = form.querySelector("#photo-post-file");
+  const preview = form.querySelector("#photo-post-preview");
+  const previewImage = form.querySelector("#photo-post-preview-image");
+  const error = form.querySelector("#photo-post-error");
+  const submit = form.querySelector("#photo-post-submit");
+  let selectedFile = null;
+  let previewUrl = "";
+  const clearPreviewUrl = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = "";
   };
+  modal.querySelector(".modal-close").addEventListener("click", clearPreviewUrl);
+  modal.addEventListener("click", event => {
+    if (event.target === modal) clearPreviewUrl();
+  });
+
+  fileInput.onchange = () => {
+    selectedFile = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+    error.textContent = "";
+    clearPreviewUrl();
+    preview.hidden = true;
+    submit.disabled = true;
+    if (!selectedFile) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(selectedFile.type)) {
+      error.textContent = translateText("Formats acceptés : JPG, PNG ou WebP.");
+      fileInput.value = "";
+      selectedFile = null;
+      return;
+    }
+    if (selectedFile.size > 5 * 1024 * 1024) {
+      error.textContent = translateText("La photo doit faire 5 Mo maximum.");
+      fileInput.value = "";
+      selectedFile = null;
+      return;
+    }
+    previewUrl = URL.createObjectURL(selectedFile);
+    previewImage.src = previewUrl;
+    preview.hidden = false;
+    submit.disabled = false;
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    error.textContent = "";
+    if (!selectedFile) {
+      error.textContent = translateText("Choisir une image");
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = translateText("Publication en cours...");
+    let uploadedPath = "";
+    try {
+      if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+      const file = selectedFile;
+      const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+      uploadedPath = `${state.user.id}/${createReelToken()}.${extension}`;
+      const { error: uploadError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .upload(uploadedPath, file, { contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+
+      const { error: insertError } = await supabaseClient.from("photo_posts").insert({
+        user_id: state.user.id,
+        image_path: uploadedPath,
+        caption: form.querySelector("#photo-post-caption").value.trim()
+      });
+      if (insertError) {
+        const { error: cleanupError } = await supabaseClient.storage
+          .from("munu-photo-posts")
+          .remove([uploadedPath]);
+        if (cleanupError) {
+          throw new Error(`${insertError.message} — le fichier photo temporaire n’a pas pu être supprimé : ${cleanupError.message}`);
+        }
+        throw insertError;
+      }
+
+      showMediaExpiryNotice();
+      modal.remove();
+      clearPreviewUrl();
+      state.profileTab = "posts";
+      selectProfileTab(view, "posts");
+      loadProfilePosts(view);
+    } catch (publishError) {
+      error.textContent = translateText("Impossible de publier la photo : ") + publishError.message;
+      submit.disabled = false;
+      submit.textContent = translateText("Publier");
+    }
+  };
+}
+
+function openProfilePhotoPost(post) {
+  const publishedAt = Date.parse(post.created_at);
+  const publishedDate = Number.isFinite(publishedAt)
+    ? new Date(publishedAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    })
+    : "";
+  createModal("Publication photo", `
+    <div class="photo-post-detail">
+      <img class="photo-post-detail-image" src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Publication photo")}">
+      ${post.caption ? `<p>${escapeHTML(post.caption)}</p>` : ""}
+      ${publishedDate ? `<small>${escapeHTML(publishedDate)}</small>` : ""}
+    </div>`);
 }
 
 function createModal(title, content) {
@@ -1708,8 +2179,10 @@ function openProfileEditor() {
     state.profileSeed = form.elements.avatar.value;
     state.profilePhotoType = photoSource;
     state.profileImageData = photoSource === "image" ? imageData : "";
+    const uploadedProfileImage = photoSource === "image" && fileInput.files.length > 0;
     try {
       await saveProfileToSupabase();
+      if (uploadedProfileImage) showMediaExpiryNotice();
       modal.remove();
       renderDashboardView();
     } catch (saveError) {
@@ -1822,6 +2295,12 @@ async function signOut() {
   state.profileAvatarPath = "";
   state.profileVisibility = "everyone";
   state.friendCount = 0;
+  state.profilePosts = [];
+  state.profilePostsLoading = false;
+  state.profilePostsError = "";
+  state.profileReels = [];
+  state.profileReelsLoading = false;
+  state.profileReelsError = "";
   state.allowMessages = true;
   state.profileName = "Lina";
   state.profileBio = "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿";
@@ -1868,7 +2347,7 @@ function applyLanguageMetadata() {
 function openAbout() {
   createModal("À propos de Munu", `
     <header class="about-brand">
-      <div class="brand-mark"><img src="image_89973a80.jpg" alt=""></div>
+      <div class="brand-mark"><img src="image_89973a80.png" alt=""></div>
       <div><h3>Munu</h3><span>Version 1.0.0</span></div>
     </header>
     <p class="about-tagline">Munu — Rencontrez de vraies personnes autour de vous, partagez et échangez en toute simplicité.</p>
@@ -1904,7 +2383,7 @@ function openAbout() {
         <p><strong>Utilisation :</strong> ces données servent à créer et afficher le profil, proposer des personnes dans un rayon pouvant aller jusqu’à 2 km, permettre les échanges, gérer les préférences et protéger la communauté. La géolocalisation doit être demandée avec autorisation; la position exacte ne doit pas être affichée publiquement.</p>
         <p><strong>Mineurs :</strong> l’âge minimum est de 15 ans. Les paramètres de visibilité des 15–17 ans doivent être respectés. Munu ne doit pas utiliser leurs données à des fins de publicité ciblée.</p>
         <p><strong>Durée et droits :</strong> dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à <a href="mailto:contact@munu-app.com">contact@munu-app.com</a>.</p>
-        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos de profil sont conservées dans un stockage privé et fournies sous forme de liens temporaires aux personnes autorisées à voir le profil. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
+        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos de profil, photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
         <p><strong>Actualités :</strong> les titres, extraits et images sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis aux sources d’actualité via Supabase (GNews, ou le flux RSS de RFI pour la musique en français); aucun identifiant de compte, message ou position n’est inclus. Les articles s’ouvrent sur leur source originale.</p>
       </div>
     </details>

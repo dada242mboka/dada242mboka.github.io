@@ -567,6 +567,9 @@ set public = false,
     allowed_mime_types = excluded.allowed_mime_types;
 
 create extension if not exists pg_cron;
+create extension if not exists pg_net with schema extensions;
+create schema if not exists vault;
+create extension if not exists supabase_vault with schema vault;
 select cron.schedule(
   'munu-expire-locations',
   '*/10 * * * *',
@@ -626,8 +629,14 @@ create table if not exists public.reels (
   user_id uuid not null references auth.users(id) on delete cascade,
   video_path text not null unique,
   caption text not null default '' check (char_length(caption) <= 300),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours')
 );
+
+alter table public.reels add column if not exists expires_at timestamptz;
+update public.reels set expires_at = created_at + interval '24 hours' where expires_at is null;
+alter table public.reels alter column expires_at set default (now() + interval '24 hours');
+alter table public.reels alter column expires_at set not null;
 
 create table if not exists public.reel_likes (
   reel_id uuid not null references public.reels(id) on delete cascade,
@@ -645,6 +654,7 @@ create table if not exists public.reel_comments (
 );
 
 create index if not exists reels_created_at on public.reels (created_at desc);
+create index if not exists reels_expires_at on public.reels (expires_at);
 create index if not exists reel_comments_reel_created on public.reel_comments (reel_id, created_at desc);
 
 alter table public.reels enable row level security;
@@ -860,6 +870,204 @@ create policy "Members delete their own Munu reels"
     bucket_id = 'munu-reels'
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
+
+
+create table if not exists public.photo_posts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  image_path text not null unique,
+  caption text not null default '' check (char_length(caption) <= 300),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours')
+);
+
+alter table public.photo_posts add column if not exists expires_at timestamptz;
+update public.photo_posts set expires_at = created_at + interval '24 hours' where expires_at is null;
+alter table public.photo_posts alter column expires_at set default (now() + interval '24 hours');
+alter table public.photo_posts alter column expires_at set not null;
+
+create index if not exists photo_posts_user_created on public.photo_posts (user_id, created_at desc);
+create index if not exists photo_posts_expires_at on public.photo_posts (expires_at);
+
+alter table public.photo_posts enable row level security;
+revoke all on public.photo_posts from public, anon, authenticated;
+grant select, insert, delete on public.photo_posts to authenticated;
+
+create or replace function public.can_view_photo_post(p_post_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.photo_posts p
+    where p.id = p_post_id
+      and public.can_view_profile_avatar(p.user_id::text)
+  );
+$$;
+
+create or replace function public.can_view_photo_post_storage(p_image_path text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.photo_posts p
+    where p.image_path = p_image_path
+      and public.can_view_photo_post(p.id)
+  );
+$$;
+
+revoke all on function public.can_view_photo_post(uuid) from public, anon;
+revoke all on function public.can_view_photo_post_storage(text) from public, anon;
+grant execute on function public.can_view_photo_post(uuid) to authenticated;
+grant execute on function public.can_view_photo_post_storage(text) to authenticated;
+
+drop policy if exists "Members can read visible photo posts" on public.photo_posts;
+create policy "Members can read visible photo posts"
+  on public.photo_posts for select to authenticated
+  using (public.can_view_photo_post(id));
+drop policy if exists "Members can publish their own photo posts" on public.photo_posts;
+create policy "Members can publish their own photo posts"
+  on public.photo_posts for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and image_path like ((select auth.uid())::text || '/%')
+  );
+drop policy if exists "Members can delete their own photo posts" on public.photo_posts;
+create policy "Members can delete their own photo posts"
+  on public.photo_posts for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'munu-photo-posts',
+  'munu-photo-posts',
+  false,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Members can read visible Munu photo posts" on storage.objects;
+create policy "Members can read visible Munu photo posts"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'munu-photo-posts'
+    and public.can_view_photo_post_storage(name)
+  );
+drop policy if exists "Members upload their own Munu photo posts" on storage.objects;
+create policy "Members upload their own Munu photo posts"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'munu-photo-posts'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists "Members delete their own Munu photo posts" on storage.objects;
+create policy "Members delete their own Munu photo posts"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'munu-photo-posts'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+create or replace function public.get_expired_media(p_now timestamptz default now())
+returns table (bucket_id text, object_path text, media_type text, record_id uuid)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select 'munu-avatars'::text, o.name::text, 'avatar'::text, null::uuid
+  from storage.objects o
+  where o.bucket_id = 'munu-avatars'
+    and coalesce(o.updated_at, o.created_at) <= p_now - interval '24 hours'
+
+  union
+
+  select 'munu-reels'::text, r.video_path, 'reel'::text, r.id
+  from public.reels r
+  where r.expires_at <= p_now
+
+  union
+
+  select 'munu-reels'::text, o.name::text, 'reel'::text, null::uuid
+  from storage.objects o
+  where o.bucket_id = 'munu-reels'
+    and coalesce(o.updated_at, o.created_at) <= p_now - interval '24 hours'
+    and not exists (
+      select 1 from public.reels r where r.video_path = o.name
+    )
+
+  union
+
+  select 'munu-photo-posts'::text, p.image_path, 'photo_post'::text, p.id
+  from public.photo_posts p
+  where p.expires_at <= p_now
+
+  union
+
+  select 'munu-photo-posts'::text, o.name::text, 'photo_post'::text, null::uuid
+  from storage.objects o
+  where o.bucket_id = 'munu-photo-posts'
+    and coalesce(o.updated_at, o.created_at) <= p_now - interval '24 hours'
+    and not exists (
+      select 1 from public.photo_posts p where p.image_path = o.name
+    )
+
+  order by 3, 2
+  limit 500;
+$$;
+
+revoke all on function public.get_expired_media(timestamptz) from public, anon, authenticated;
+grant execute on function public.get_expired_media(timestamptz) to service_role;
+
+-- Add the service-role key to Supabase Vault as munu_service_role_key before enabling this schedule.
+do $$
+declare
+  existing_job record;
+  has_service_key boolean;
+begin
+  for existing_job in
+    select jobid from cron.job where jobname = 'munu-expire-media'
+  loop
+    perform cron.unschedule(existing_job.jobid);
+  end loop;
+
+  select exists (
+    select 1 from vault.decrypted_secrets
+    where name = 'munu_service_role_key' and decrypted_secret <> ''
+  ) into has_service_key;
+
+  if has_service_key then
+    perform cron.schedule(
+      'munu-expire-media',
+      '* * * * *',
+      $job$
+        select net.http_post(
+          url := 'https://betxljlgujauenqujrje.supabase.co/functions/v1/expire-media',
+          headers := jsonb_build_object(
+            'Content-Type', 'application/json',
+            'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'munu_service_role_key')
+          ),
+          body := '{}'::jsonb,
+          timeout_milliseconds := 10000
+        );
+      $job$
+    );
+  else
+    raise notice 'Media expiration is not scheduled. Add the service role key as munu_service_role_key in Supabase Vault, then rerun this setup script.';
+  end if;
+end;
+$$;
 
 notify pgrst, 'reload schema';
 
