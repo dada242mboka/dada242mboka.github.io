@@ -7,5 +7,17 @@
   "scope": "/",
   "short_name": "dada242mboka.github",
   "start_url": "/",
-  "theme_color": "#ffffff"
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "image_89973a80.jpg",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "image_89973a80.jpg",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }
