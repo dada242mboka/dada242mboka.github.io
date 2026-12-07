@@ -2466,8 +2466,16 @@ async function openConversation(person, conversationId = null) {
     <div class="message-thread wallpaper-${wallpaperId}" id="message-thread"><p class="scan-empty-copy">Chargement des messages...</p></div>
     <form class="chat-compose" id="chat-compose">
       <input id="chat-message" maxlength="4000" placeholder="Écrire un message..." required>
-      <button class="small-btn" type="submit">Envoyer</button>
+      <button class="chat-send-btn" type="submit" aria-label="Envoyer le message" title="Envoyer le message">${icon("plane", 20)}</button>
     </form>`);
+  modal.classList.add("chat-fullscreen");
+  modal.querySelector(".modal").classList.add("chat-modal");
+  modal.querySelector(".modal-grip").remove();
+  const header = modal.querySelector(".modal-heading");
+  header.classList.add("chat-header");
+  header.querySelector("h2").remove();
+  header.insertBefore(modal.querySelector(".conversation-contact"), header.querySelector(".modal-close"));
+  document.body.classList.add("chat-open");
   const thread = modal.querySelector(".message-thread");
   modal.querySelectorAll(".wallpaper-choice").forEach(button => button.onclick = () => {
     const selected = button.dataset.wallpaper;
@@ -2480,6 +2488,7 @@ async function openConversation(person, conversationId = null) {
     });
   });
   const closeChat = () => {
+    document.body.classList.remove("chat-open");
     if (state.activeChatChannel) {
       supabaseClient.removeChannel(state.activeChatChannel);
       state.activeChatChannel = null;

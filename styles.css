@@ -465,6 +465,22 @@ button { cursor: pointer; }
 .message-bubble.outgoing { align-self: flex-end; background: var(--green); color: #fff; border-bottom-right-radius: 5px; }
 .chat-compose { display: flex; gap: 8px; margin-top: 10px; }
 .chat-compose input { min-width: 0; flex: 1; }
+.modal-backdrop.chat-fullscreen { display: flex; align-items: stretch; padding: 0; background: var(--surface); }
+.chat-fullscreen .chat-modal { display: flex; flex-direction: column; width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border-radius: 0; }
+.chat-fullscreen .chat-header { flex: 0 0 auto; justify-content: flex-start; gap: 12px; margin: 0; padding: max(12px, env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 1px solid var(--line); }
+.chat-fullscreen .conversation-contact { flex: 1; min-width: 0; margin: 0; }
+.chat-fullscreen .conversation-contact span { min-width: 0; }
+.chat-fullscreen .conversation-contact strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-fullscreen .modal-close { flex: 0 0 40px; width: 40px; height: 40px; }
+.chat-fullscreen .wallpaper-control { flex: 0 0 auto; margin: 10px 16px; }
+.chat-fullscreen .message-thread { flex: 1 1 auto; min-height: 0; max-height: none; margin: 0; border-radius: 0; }
+.chat-fullscreen .chat-compose { flex: 0 0 auto; align-items: center; gap: 9px; margin: 0; padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--surface); }
+.chat-fullscreen .chat-compose input { height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--cream); font: inherit; outline: none; }
+.chat-fullscreen .chat-compose input:focus { border-color: var(--green); }
+.chat-send-btn { display: grid; flex: 0 0 48px; width: 48px; height: 48px; place-items: center; border: 0; border-radius: 50%; color: #fff; background: var(--green); }
+.chat-send-btn:hover { background: var(--green-dark); }
+.chat-send-btn:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+body.chat-open { overflow: hidden; }
 :root[data-theme="dark"] .message-thread.wallpaper-classic { background: #29332d; }
 :root[data-theme="dark"] .message-thread.wallpaper-lavender { background: #393346; }
 :root[data-theme="dark"] .message-thread.wallpaper-sunset { background: #42332d; }
