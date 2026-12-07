@@ -4,9 +4,9 @@
   "display": "standalone",
   "name": "dada242mboka.github",
   "orientation": "any",
-  "scope": "/",
+  "scope": "/Munu/",
   "short_name": "dada242mboka.github",
-  "start_url": "/",
+  "start_url": "/Munu/",
   "theme_color": "#ffffff",
   "icons": [
     {
