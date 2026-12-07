@@ -237,6 +237,8 @@ button { cursor: pointer; }
 .demo-profiles-note { margin: 0 0 8px; text-align: center; }
 .profile-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .near-profile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px; text-align: center; }
+.near-profile-open { display: grid; justify-items: center; width: 100%; padding: 0; border: 0; color: var(--ink); background: transparent; text-align: center; }
+.near-profile-open:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 10px; }
 .near-profile img { width: 74px; height: 74px; border-radius: 14px; background: #edf2e9; }
 .near-profile strong { display: block; font-size: 13px; margin-top: 5px; }
 .near-profile span { color: var(--muted); font-size: 11px; }
@@ -294,6 +296,14 @@ button { cursor: pointer; }
 .profile-hero img { width: 108px; height: 108px; border-radius: 50%; background: #edf2e9; }
 .profile-hero h3 { margin: 8px 0 2px; font: 800 20px "Manrope"; }
 .profile-hero p { margin: 0; color: var(--muted); font-size: 13px; }
+.friend-profile-topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.friend-profile-topbar strong { font: 800 18px "Manrope", sans-serif; }
+.friend-profile-back { width: 38px; height: 38px; padding: 0 0 3px; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: var(--surface); font-size: 28px; line-height: 1; }
+.friend-profile-distance { margin-top: 12px !important; }
+.friend-profile-distance strong { color: var(--ink); }
+.friend-profile-hero .profile-tags { margin-top: 14px; }
+.friend-profile-interests { flex-basis: 100%; font-size: 12px; }
+.friend-profile-actions .small-btn { width: 100%; margin-top: 16px; }
 .profile-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .profile-tags span { background: var(--sage); color: var(--green-dark); border-radius: 999px; padding: 7px 9px; font-size: 11px; font-weight: 800; }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(23,35,31,.38); z-index: 100; display: grid; align-items: end; }
@@ -439,6 +449,8 @@ button { cursor: pointer; }
 .discussion-setting-row strong { font-size: 13px; }
 .discussion-setting-row small { margin-top: 4px; color: var(--muted); font-size: 11px; }
 .conversation-contact { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.chat-profile-link { padding: 0; border: 0; color: var(--ink); background: transparent; font: inherit; text-align: left; }
+.chat-profile-link:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; border-radius: 12px; }
 .conversation-contact strong, .conversation-contact small { display: block; }
 .conversation-contact strong { font-size: 14px; }
 .conversation-contact small { margin-top: 3px; color: var(--muted); font-size: 11px; }

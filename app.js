@@ -21,6 +21,8 @@ const state = {
   isLogin: false,
   authError: "",
   dashboardView: "menu",
+  viewedProfile: null,
+  profileReturnConversation: null,
   profileName: "Lina",
   profileBio: "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿",
   profileSeed: "Lina",
@@ -159,6 +161,12 @@ const englishText = {
   "Votre position": "Your location",
   "Démo": "Demo",
   "Aucun profil trouvé dans ce rayon.": "No profiles found in this radius.",
+  "Distance": "Distance",
+  "Centres d’intérêt": "Interests",
+  "Aucune biographie renseignée.": "No bio added.",
+  "Envoyer un message": "Send a message",
+  "Voir le profil de": "View profile of",
+  "ans": "years old",
   "Notifications": "Notifications",
   "Demandes d’amis": "Friend requests",
   "Chargement des demandes...": "Loading requests...",
@@ -1001,6 +1009,8 @@ function dashboard() {
     </main>
   `);
   document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
+    state.viewedProfile = null;
+    state.profileReturnConversation = null;
     state.dashboardView = btn.dataset.view;
     document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
@@ -1046,13 +1056,24 @@ function renderDashboardView() {
     loadNewsFeed(view);
   }
   if (state.dashboardView === "search") {
-    view.innerHTML = searchView();
-    document.querySelector("#scan-nearby").onclick = scanNearby;
-    view.querySelectorAll(".friend-action").forEach(button => {
-      button.onclick = () => button.dataset.action === "accept"
-        ? respondToFriendRequest(button.dataset.friendshipId, true)
-        : sendFriendRequest(button.dataset.userId);
-    });
+    if (state.viewedProfile) {
+      view.innerHTML = friendProfileView(state.viewedProfile);
+      bindFriendProfileActions(view, state.viewedProfile);
+    } else {
+      view.innerHTML = searchView();
+      document.querySelector("#scan-nearby").onclick = scanNearby;
+      view.querySelectorAll(".near-profile-open").forEach(button => {
+        button.onclick = () => {
+          state.viewedProfile = state.nearbyProfiles.find(person => person.id === button.dataset.profileUserId) || null;
+          if (state.viewedProfile) renderDashboardView();
+        };
+      });
+      view.querySelectorAll(".friend-action").forEach(button => {
+        button.onclick = () => button.dataset.action === "accept"
+          ? respondToFriendRequest(button.dataset.friendshipId, true)
+          : sendFriendRequest(button.dataset.userId);
+      });
+    }
   }
   if (state.dashboardView === "notifications") {
     view.innerHTML = notificationsView();
@@ -1217,9 +1238,67 @@ function searchView() {
       ${markers}
     </div>
     ${state.location ? `<div class="profile-strip">${state.nearbyProfiles.map(person => `
-        <div class="near-profile"><img src="${escapeHTML(personAvatar(person))}" alt="${escapeHTML(person.name)}"><strong>${escapeHTML(person.name)}, ${person.age}</strong><span>${formatDistance(person.distance)}</span>
+        <div class="near-profile">
+          <button class="near-profile-open" type="button" data-profile-user-id="${escapeHTML(person.id)}" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
+            <img src="${escapeHTML(personAvatar(person))}" alt=""><strong>${escapeHTML(person.name)}, ${person.age}</strong><span>${formatDistance(person.distance)}</span>
+          </button>
           <button class="small-btn friend-action" data-user-id="${escapeHTML(person.id)}" data-friendship-id="${escapeHTML(person.friendshipId || "")}" data-action="${person.friendshipStatus === "incoming" ? "accept" : "request"}" ${person.friendshipStatus === "friends" || person.friendshipStatus === "outgoing" ? "disabled" : ""}>
             ${friendActionLabel(person.friendshipStatus)}</button></div>`).join("") || '<p class="scan-empty-copy">Aucun profil trouvé dans ce rayon.</p>'}</div>` : ""}`;
+}
+
+function friendProfileView(person) {
+  const interests = (person.interests || []).map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
+  const age = Number.isInteger(person.age) ? `, ${person.age} <span>ans</span>` : "";
+  const distance = Number.isFinite(person.distance)
+    ? `<p class="friend-profile-distance"><strong>Distance</strong> · ${escapeHTML(formatDistance(person.distance))}</p>`
+    : "";
+  return `<div class="friend-profile">
+    <div class="friend-profile-topbar">
+      <button class="friend-profile-back" id="friend-profile-back" type="button" aria-label="${escapeHTML(translateText("Retour"))}">‹</button>
+      <strong>${escapeHTML(person.name)}</strong>
+    </div>
+    <section class="profile-hero friend-profile-hero">
+      <img src="${escapeHTML(personAvatar(person))}" alt="${escapeHTML(person.name)}">
+      <h3>${escapeHTML(person.name)}${age}</h3>
+      ${person.bio ? `<p>${escapeHTML(person.bio)}</p>` : ""}
+      ${distance}
+      ${interests ? `<div class="profile-tags"><strong class="friend-profile-interests">Centres d’intérêt</strong>${interests}</div>` : ""}
+      <div class="friend-profile-actions">
+        ${person.friendshipStatus === "friends"
+          ? '<button class="primary-btn" id="friend-profile-message" type="button">Envoyer un message</button>'
+          : `<button class="small-btn friend-profile-friend-action" type="button" data-user-id="${escapeHTML(person.id)}" data-friendship-id="${escapeHTML(person.friendshipId || "")}" data-action="${person.friendshipStatus === "incoming" ? "accept" : "request"}" ${person.friendshipStatus === "outgoing" ? "disabled" : ""}>${friendActionLabel(person.friendshipStatus)}</button>`}
+      </div>
+    </section>
+  </div>`;
+}
+
+function bindFriendProfileActions(view, person) {
+  view.querySelector("#friend-profile-back").onclick = () => {
+    const returnConversation = state.profileReturnConversation;
+    state.profileReturnConversation = null;
+    state.viewedProfile = null;
+    renderDashboardView();
+    if (returnConversation) openConversation(returnConversation.person, returnConversation.conversationId);
+  };
+  const messageButton = view.querySelector("#friend-profile-message");
+  if (messageButton) {
+    messageButton.onclick = () => openConversation({
+      id: person.id,
+      name: person.name,
+      avatarUrl: person.avatarUrl,
+      seed: person.name
+    });
+  }
+  const friendAction = view.querySelector(".friend-profile-friend-action");
+  if (!friendAction) return;
+  friendAction.onclick = () => {
+    if (friendAction.dataset.action === "accept") {
+      state.viewedProfile = null;
+      respondToFriendRequest(friendAction.dataset.friendshipId, true);
+    } else {
+      sendFriendRequest(friendAction.dataset.userId);
+    }
+  };
 }
 
 function personAvatar(person) {
@@ -2450,10 +2529,10 @@ async function openConversation(person, conversationId = null) {
   }
   const wallpaperId = state.conversationWallpapers[person.name] || "classic";
   const modal = createModal(person.name, `
-    <div class="conversation-contact">
+    <button class="conversation-contact chat-profile-link" type="button" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
       <img src="${escapeHTML(personAvatar(person))}" alt="">
       <span><strong>${escapeHTML(person.name)}</strong><small>Messages privés</small></span>
-    </div>
+    </button>
     <div class="wallpaper-control">
       <strong>Fond d’écran</strong>
       <div class="wallpaper-choices" role="group" aria-label="Choisir le fond d’écran de la discussion avec ${escapeHTML(person.name)}">
@@ -2494,6 +2573,31 @@ async function openConversation(person, conversationId = null) {
       state.activeChatChannel = null;
     }
   };
+  modal.querySelector(".chat-profile-link").onclick = () => {
+    const nearbyProfile = state.nearbyProfiles.find(profile => String(profile.id) === String(person.id));
+    state.viewedProfile = {
+      ...(nearbyProfile || {}),
+      id: person.id,
+      name: person.name,
+      avatarUrl: person.avatarUrl || (nearbyProfile && nearbyProfile.avatarUrl) || personAvatar(person),
+      seed: person.name,
+      friendshipStatus: "friends",
+      interests: nearbyProfile ? nearbyProfile.interests : []
+    };
+    state.profileReturnConversation = {
+      person: {
+        id: person.id,
+        name: person.name,
+        avatarUrl: personAvatar(person),
+        seed: person.name
+      },
+      conversationId
+    };
+    state.dashboardView = "search";
+    closeChat();
+    modal.remove();
+    renderDashboardView();
+  };
   modal.querySelector(".modal-close").addEventListener("click", closeChat);
   modal.addEventListener("click", event => { if (event.target === modal) closeChat(); });
   modal.querySelector("#chat-compose").onsubmit = async event => {
@@ -2514,6 +2618,7 @@ async function openConversation(person, conversationId = null) {
     await loadConversationMessages(conversationId, thread);
   };
   await loadConversationMessages(conversationId, thread);
+  if (!modal.isConnected) return;
   state.activeChatChannel = supabaseClient
     .channel(`munu-chat-${conversationId}`)
     .on("postgres_changes", {
