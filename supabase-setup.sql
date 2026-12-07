@@ -131,6 +131,33 @@ as $$
   );
 $$;
 
+create or replace function public.get_visible_profile(p_user_id uuid)
+returns table (
+  user_id uuid,
+  display_name text,
+  age integer,
+  bio text,
+  interests text[],
+  avatar_url text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    p.id,
+    p.display_name,
+    extract(year from age(current_date, p.birth_date))::integer,
+    p.bio,
+    p.interests,
+    p.avatar_url
+  from public.profiles p
+  where p.id = p_user_id
+    and p.id <> (select auth.uid())
+    and public.can_view_profile_avatar(p.id::text);
+$$;
+
 alter table public.profiles enable row level security;
 alter table public.user_locations enable row level security;
 alter table public.friendships enable row level security;
@@ -540,6 +567,7 @@ revoke all on function public.list_my_conversations() from public, anon;
 revoke all on function public.list_my_friend_requests() from public, anon;
 revoke all on function public.get_my_friend_count() from public, anon;
 revoke all on function public.can_view_profile_avatar(text) from public, anon;
+revoke all on function public.get_visible_profile(uuid) from public, anon;
 
 grant execute on function public.is_conversation_member(uuid, uuid) to authenticated;
 grant execute on function public.set_my_location(double precision, double precision) to authenticated;
@@ -552,6 +580,7 @@ grant execute on function public.list_my_conversations() to authenticated;
 grant execute on function public.list_my_friend_requests() to authenticated;
 grant execute on function public.get_my_friend_count() to authenticated;
 grant execute on function public.can_view_profile_avatar(text) to authenticated;
+grant execute on function public.get_visible_profile(uuid) to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
@@ -749,6 +778,49 @@ as $$
   limit least(greatest(coalesce(p_limit, 30), 1), 50);
 $$;
 
+create or replace function public.list_friend_reels(p_user_id uuid, p_limit integer default 50)
+returns table (
+  reel_id uuid,
+  user_id uuid,
+  display_name text,
+  avatar_url text,
+  video_path text,
+  caption text,
+  created_at timestamptz,
+  like_count integer,
+  comment_count integer,
+  liked_by_me boolean
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    r.id,
+    r.user_id,
+    p.display_name,
+    p.avatar_url,
+    r.video_path,
+    r.caption,
+    r.created_at,
+    (select count(*)::integer from public.reel_likes l where l.reel_id = r.id),
+    (select count(*)::integer from public.reel_comments c where c.reel_id = r.id),
+    exists (
+      select 1
+      from public.reel_likes l
+      where l.reel_id = r.id
+        and l.user_id = (select auth.uid())
+    )
+  from public.reels r
+  join public.profiles p on p.id = r.user_id
+  where r.user_id = p_user_id
+    and r.user_id <> (select auth.uid())
+    and public.can_view_reel(r.id)
+  order by r.created_at desc
+  limit least(greatest(coalesce(p_limit, 50), 1), 50);
+$$;
+
 create or replace function public.list_reel_comments(p_reel_id uuid)
 returns table (
   comment_id uuid,
@@ -787,11 +859,13 @@ $$;
 revoke all on function public.can_view_reel(uuid) from public, anon;
 revoke all on function public.can_view_reel_storage(text) from public, anon;
 revoke all on function public.list_my_reels(integer) from public, anon;
+revoke all on function public.list_friend_reels(uuid, integer) from public, anon;
 revoke all on function public.list_reel_comments(uuid) from public, anon;
 
 grant execute on function public.can_view_reel(uuid) to authenticated;
 grant execute on function public.can_view_reel_storage(text) to authenticated;
 grant execute on function public.list_my_reels(integer) to authenticated;
+grant execute on function public.list_friend_reels(uuid, integer) to authenticated;
 grant execute on function public.list_reel_comments(uuid) to authenticated;
 
 drop policy if exists "Members can read their reels and friends reels" on public.reels;

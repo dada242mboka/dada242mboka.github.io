@@ -23,6 +23,14 @@ const state = {
   dashboardView: "menu",
   viewedProfile: null,
   profileReturnConversation: null,
+  viewedProfilePosts: [],
+  viewedProfilePostsLoading: false,
+  viewedProfilePostsError: "",
+  viewedProfileReels: [],
+  viewedProfileReelsLoading: false,
+  viewedProfileReelsError: "",
+  viewedProfileTab: "posts",
+  viewedProfileRequestId: null,
   profileName: "Lina",
   profileBio: "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿",
   profileSeed: "Lina",
@@ -114,6 +122,7 @@ const englishText = {
   "Impossible de traiter cette demande : ": "Could not process this request: ",
   "Impossible d’actualiser le nombre d’amis : ": "Could not refresh the friend count: ",
   "Impossible d’ouvrir cette discussion : ": "Could not open this chat: ",
+  "Impossible de charger le profil : ": "Could not load profile: ",
   "Message non envoyé : ": "Message not sent: ",
   "Impossible d’effacer votre position : ": "Could not clear your location: ",
   "Impossible de fermer la session : ": "Could not sign out: ",
@@ -164,6 +173,8 @@ const englishText = {
   "Distance": "Distance",
   "Centres d’intérêt": "Interests",
   "Aucune biographie renseignée.": "No bio added.",
+  "Chargement du profil...": "Loading profile...",
+  "away": "away",
   "Envoyer un message": "Send a message",
   "Voir le profil de": "View profile of",
   "ans": "years old",
@@ -177,6 +188,7 @@ const englishText = {
   "Demande envoyée": "Request sent",
   "Aucune publication pour le moment.": "No posts yet.",
   "Aucune photo publiée pour le moment.": "No photos posted yet.",
+  "Chargement des photos...": "Loading photos...",
   "Publier une photo": "Post a photo",
   "Ajouter une photo": "Add a photo",
   "Choisir une image": "Choose an image",
@@ -1009,7 +1021,7 @@ function dashboard() {
     </main>
   `);
   document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
-    state.viewedProfile = null;
+    clearViewedProfile();
     state.profileReturnConversation = null;
     state.dashboardView = btn.dataset.view;
     document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
@@ -1059,13 +1071,14 @@ function renderDashboardView() {
     if (state.viewedProfile) {
       view.innerHTML = friendProfileView(state.viewedProfile);
       bindFriendProfileActions(view, state.viewedProfile);
+      loadFriendProfile(view, state.viewedProfile);
     } else {
       view.innerHTML = searchView();
       document.querySelector("#scan-nearby").onclick = scanNearby;
       view.querySelectorAll(".near-profile-open").forEach(button => {
         button.onclick = () => {
-          state.viewedProfile = state.nearbyProfiles.find(person => person.id === button.dataset.profileUserId) || null;
-          if (state.viewedProfile) renderDashboardView();
+          const person = state.nearbyProfiles.find(profile => profile.id === button.dataset.profileUserId);
+          if (person) openFriendProfile(person);
         };
       });
       view.querySelectorAll(".friend-action").forEach(button => {
@@ -1246,28 +1259,62 @@ function searchView() {
             ${friendActionLabel(person.friendshipStatus)}</button></div>`).join("") || '<p class="scan-empty-copy">Aucun profil trouvé dans ce rayon.</p>'}</div>` : ""}`;
 }
 
+function clearViewedProfile() {
+  state.viewedProfile = null;
+  state.viewedProfilePosts = [];
+  state.viewedProfilePostsLoading = false;
+  state.viewedProfilePostsError = "";
+  state.viewedProfileReels = [];
+  state.viewedProfileReelsLoading = false;
+  state.viewedProfileReelsError = "";
+  state.viewedProfileTab = "posts";
+  state.viewedProfileRequestId = null;
+}
+
+function openFriendProfile(person) {
+  clearViewedProfile();
+  state.viewedProfile = person;
+  state.dashboardView = "search";
+  renderDashboardView();
+}
+
 function friendProfileView(person) {
-  const interests = (person.interests || []).map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
-  const age = Number.isInteger(person.age) ? `, ${person.age} <span>ans</span>` : "";
-  const distance = Number.isFinite(person.distance)
-    ? `<p class="friend-profile-distance"><strong>Distance</strong> · ${escapeHTML(formatDistance(person.distance))}</p>`
+  const age = Number.isInteger(person.age)
+    ? `${person.age} ${state.language === "en" ? "years old" : "ans"}`
     : "";
+  const distance = Number.isFinite(person.distance)
+    ? `${formatDistance(person.distance)} ${state.language === "en" ? translateText("away") : "de vous"}`
+    : "";
+  const interests = (person.interests || []).map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
   return `<div class="friend-profile">
     <div class="friend-profile-topbar">
       <button class="friend-profile-back" id="friend-profile-back" type="button" aria-label="${escapeHTML(translateText("Retour"))}">‹</button>
       <strong>${escapeHTML(person.name)}</strong>
     </div>
-    <section class="profile-hero friend-profile-hero">
-      <img src="${escapeHTML(personAvatar(person))}" alt="${escapeHTML(person.name)}">
-      <h3>${escapeHTML(person.name)}${age}</h3>
-      ${person.bio ? `<p>${escapeHTML(person.bio)}</p>` : ""}
-      ${distance}
-      ${interests ? `<div class="profile-tags"><strong class="friend-profile-interests">Centres d’intérêt</strong>${interests}</div>` : ""}
+    <section class="instagram-profile">
+      <div class="profile-summary">
+        <div class="profile-avatar-wrap"><img id="friend-profile-avatar" src="${escapeHTML(personAvatar(person))}" alt="${escapeHTML(person.name)}"></div>
+        <div class="profile-stat"><strong id="friend-profile-photo-count">—</strong><span>publications</span></div>
+        <div class="profile-stat"><strong id="friend-profile-reel-count">—</strong><span>Réels</span></div>
+      </div>
+      <div class="profile-bio">
+        <strong id="friend-profile-name">${escapeHTML(person.name)}</strong>
+        <span class="friend-profile-age" id="friend-profile-age">${escapeHTML(age)}</span>
+        <p id="friend-profile-bio">${escapeHTML(person.bio || "Chargement du profil...")}</p>
+        <div class="profile-tags" id="friend-profile-interests">${interests}</div>
+        <p class="profile-distance" id="friend-profile-distance" ${distance ? "" : "hidden"}>${escapeHTML(distance)}</p>
+        <p class="friend-profile-info-status" id="friend-profile-info-status" role="status"></p>
+      </div>
       <div class="friend-profile-actions">
         ${person.friendshipStatus === "friends"
           ? '<button class="primary-btn" id="friend-profile-message" type="button">Envoyer un message</button>'
           : `<button class="small-btn friend-profile-friend-action" type="button" data-user-id="${escapeHTML(person.id)}" data-friendship-id="${escapeHTML(person.friendshipId || "")}" data-action="${person.friendshipStatus === "incoming" ? "accept" : "request"}" ${person.friendshipStatus === "outgoing" ? "disabled" : ""}>${friendActionLabel(person.friendshipStatus)}</button>`}
       </div>
+      <div class="profile-tabs" role="tablist" aria-label="Publications du profil">
+        <button type="button" role="tab" data-friend-profile-tab="posts" aria-controls="friend-profile-content" aria-selected="${state.viewedProfileTab === "posts"}" class="${state.viewedProfileTab === "posts" ? "active" : ""}" aria-label="Publications">${icon("grid", 21)}</button>
+        <button type="button" role="tab" data-friend-profile-tab="reels" aria-controls="friend-profile-content" aria-selected="${state.viewedProfileTab === "reels"}" class="${state.viewedProfileTab === "reels" ? "active" : ""}" aria-label="Réels">${icon("reels", 21)}</button>
+      </div>
+      <div class="profile-content" id="friend-profile-content" role="tabpanel" aria-live="polite"></div>
     </section>
   </div>`;
 }
@@ -1276,7 +1323,7 @@ function bindFriendProfileActions(view, person) {
   view.querySelector("#friend-profile-back").onclick = () => {
     const returnConversation = state.profileReturnConversation;
     state.profileReturnConversation = null;
-    state.viewedProfile = null;
+    clearViewedProfile();
     renderDashboardView();
     if (returnConversation) openConversation(returnConversation.person, returnConversation.conversationId);
   };
@@ -1290,15 +1337,179 @@ function bindFriendProfileActions(view, person) {
     });
   }
   const friendAction = view.querySelector(".friend-profile-friend-action");
-  if (!friendAction) return;
-  friendAction.onclick = () => {
-    if (friendAction.dataset.action === "accept") {
-      state.viewedProfile = null;
-      respondToFriendRequest(friendAction.dataset.friendshipId, true);
-    } else {
-      sendFriendRequest(friendAction.dataset.userId);
+  if (friendAction) {
+    friendAction.onclick = () => {
+      if (friendAction.dataset.action === "accept") {
+        clearViewedProfile();
+        respondToFriendRequest(friendAction.dataset.friendshipId, true);
+      } else {
+        sendFriendRequest(friendAction.dataset.userId);
+      }
+    };
+  }
+  view.querySelectorAll("[data-friend-profile-tab]").forEach(button => {
+    button.onclick = () => {
+      state.viewedProfileTab = button.dataset.friendProfileTab;
+      view.querySelectorAll("[data-friend-profile-tab]").forEach(tab => {
+        const selected = tab === button;
+        tab.classList.toggle("active", selected);
+        tab.setAttribute("aria-selected", String(selected));
+      });
+      renderFriendProfileContent(view);
+    };
+  });
+}
+
+function loadFriendProfile(view, person) {
+  if (state.viewedProfileRequestId === person.id) return;
+  state.viewedProfileRequestId = person.id;
+  state.viewedProfilePostsLoading = true;
+  state.viewedProfileReelsLoading = true;
+  renderFriendProfileContent(view);
+  loadFriendProfileDetails(view, person);
+  loadFriendProfilePosts(view, person);
+  loadFriendProfileReels(view, person);
+}
+
+function isFriendProfileVisible(view, profileId) {
+  return view.isConnected && state.viewedProfile &&
+    String(state.viewedProfile.id) === String(profileId) &&
+    view.querySelector("#friend-profile-content");
+}
+
+async function loadFriendProfileDetails(view, person) {
+  try {
+    const { data, error } = await supabaseClient.rpc("get_visible_profile", { p_user_id: person.id });
+    if (error) throw error;
+    const profile = Array.isArray(data) ? data[0] : null;
+    if (!profile) throw new Error("Ce profil n’est pas disponible ou n’est pas accessible.");
+    const avatarUrl = await resolveAvatarUrl(profile.avatar_url) || personAvatar(person);
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfile = {
+      ...state.viewedProfile,
+      id: profile.user_id,
+      name: profile.display_name,
+      age: profile.age,
+      bio: profile.bio,
+      interests: profile.interests || [],
+      avatarUrl
+    };
+    view.querySelector("#friend-profile-avatar").src = avatarUrl;
+    view.querySelector("#friend-profile-name").textContent = profile.display_name;
+    view.querySelector("#friend-profile-age").textContent = Number.isInteger(profile.age)
+      ? `${profile.age} ${state.language === "en" ? "years old" : "ans"}`
+      : "";
+    view.querySelector("#friend-profile-bio").textContent = profile.bio || translateText("Aucune biographie renseignée.");
+    view.querySelector("#friend-profile-interests").innerHTML = (profile.interests || [])
+      .map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
+    const infoStatus = view.querySelector("#friend-profile-info-status");
+    infoStatus.textContent = "";
+    infoStatus.hidden = true;
+  } catch (error) {
+    if (!isFriendProfileVisible(view, person.id)) return;
+    const infoStatus = view.querySelector("#friend-profile-info-status");
+    infoStatus.className = "scan-error friend-profile-info-status";
+    infoStatus.textContent = `${translateText("Impossible de charger le profil : ")}${error.message}`;
+  }
+}
+
+async function loadFriendProfilePosts(view, person) {
+  try {
+    const { data, error } = await supabaseClient
+      .from("photo_posts")
+      .select("id, user_id, image_path, caption, created_at")
+      .eq("user_id", person.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    const posts = await Promise.all((data || []).map(async post => {
+      const { data: signedImage, error: imageError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .createSignedUrl(post.image_path, 3600);
+      if (imageError) throw imageError;
+      return { ...post, imageUrl: signedImage.signedUrl };
+    }));
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfilePosts = posts;
+    view.querySelector("#friend-profile-photo-count").textContent = String(posts.length);
+  } catch (error) {
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfilePostsError = error.message || "Erreur inconnue.";
+  } finally {
+    if (isFriendProfileVisible(view, person.id)) {
+      state.viewedProfilePostsLoading = false;
+      renderFriendProfileContent(view);
     }
-  };
+  }
+}
+
+async function loadFriendProfileReels(view, person) {
+  try {
+    const { data, error } = await supabaseClient.rpc("list_friend_reels", {
+      p_user_id: person.id,
+      p_limit: 50
+    });
+    if (error) throw error;
+    const reels = await Promise.all((data || []).map(async reel => {
+      const { data: signedVideo, error: videoError } = await supabaseClient.storage
+        .from("munu-reels")
+        .createSignedUrl(reel.video_path, 3600);
+      if (videoError) throw videoError;
+      return {
+        ...reel,
+        videoUrl: signedVideo.signedUrl,
+        avatarUrl: await resolveAvatarUrl(reel.avatar_url)
+      };
+    }));
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfileReels = reels;
+    view.querySelector("#friend-profile-reel-count").textContent = String(reels.length);
+  } catch (error) {
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfileReelsError = error.message || "Erreur inconnue.";
+  } finally {
+    if (isFriendProfileVisible(view, person.id)) {
+      state.viewedProfileReelsLoading = false;
+      renderFriendProfileContent(view);
+    }
+  }
+}
+
+function renderFriendProfileContent(view) {
+  const content = view.querySelector("#friend-profile-content");
+  if (!content) return;
+  if (state.viewedProfileTab === "posts") {
+    if (state.viewedProfilePostsLoading) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des photos..."))}</p>`;
+    } else if (state.viewedProfilePostsError) {
+      content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les photos : ") + state.viewedProfilePostsError)}</p>`;
+    } else if (!state.viewedProfilePosts.length) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune photo publiée pour le moment."))}</p>`;
+    } else {
+      content.innerHTML = `<div class="profile-post-grid">${state.viewedProfilePosts.map(post => `
+        <div class="profile-post-tile-wrap">
+          <button class="profile-post-tile" type="button" data-friend-post-id="${escapeHTML(post.id)}" aria-label="${escapeHTML(post.caption || "Publication photo")}">
+            <img src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Publication photo")}" loading="lazy" decoding="async">
+          </button>
+        </div>`).join("")}</div>`;
+      content.querySelectorAll("[data-friend-post-id]").forEach(button => {
+        button.onclick = () => {
+          const post = state.viewedProfilePosts.find(item => item.id === button.dataset.friendPostId);
+          if (post) openProfilePhotoPost(post);
+        };
+      });
+    }
+  } else if (state.viewedProfileReelsLoading) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des réels..."))}</p>`;
+  } else if (state.viewedProfileReelsError) {
+    content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les réels : ") + state.viewedProfileReelsError)}</p>`;
+  } else if (!state.viewedProfileReels.length) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun réel de vos amis pour le moment."))}</p>`;
+  } else {
+    content.innerHTML = `<div class="profile-own-reels">${state.viewedProfileReels.map(renderReelCard).join("")}</div>`;
+    bindReelCardActions(content);
+  }
+  translateDom(content);
 }
 
 function personAvatar(person) {
@@ -2575,7 +2786,7 @@ async function openConversation(person, conversationId = null) {
   };
   modal.querySelector(".chat-profile-link").onclick = () => {
     const nearbyProfile = state.nearbyProfiles.find(profile => String(profile.id) === String(person.id));
-    state.viewedProfile = {
+    const profile = {
       ...(nearbyProfile || {}),
       id: person.id,
       name: person.name,
@@ -2593,10 +2804,9 @@ async function openConversation(person, conversationId = null) {
       },
       conversationId
     };
-    state.dashboardView = "search";
     closeChat();
     modal.remove();
-    renderDashboardView();
+    openFriendProfile(profile);
   };
   modal.querySelector(".modal-close").addEventListener("click", closeChat);
   modal.addEventListener("click", event => { if (event.target === modal) closeChat(); });
