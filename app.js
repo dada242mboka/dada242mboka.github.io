@@ -851,14 +851,14 @@ async function submitAuthentication() {
         .eq("id", state.user.id)
         .maybeSingle();
       if (lookupError) throw lookupError;
-      if (existingProfile) {
-        await loadProfileFromSupabase();
-      } else {
-        await saveProfileToSupabase();
-      }
+      if (existingProfile) await loadProfileFromSupabase();
     }
     state.isLogin = false;
     state.authError = "";
+    if (!isLogin) {
+      welcome();
+      return;
+    }
     dashboard();
   } catch (error) {
     state.authError = error.message || (isLogin ? "Impossible de se connecter." : "Impossible de créer le compte.");
@@ -882,7 +882,7 @@ function welcome() {
         <p class="subtitle">Votre quartier vous attend.</p>
       </div>
       <div class="avatar-grid">${seeds.map((seed, i) => `
-        <button class="avatar-option ${i === 0 ? "selected" : ""}" data-avatar="${seed}">
+        <button class="avatar-option ${seed === state.profileSeed ? "selected" : ""}" data-avatar="${seed}">
           <img src="${avatar(seed, ["d7ef75","eadbca","ddd1ee","c9dceb","f4d0c5","bdd9b8"][i])}" alt="Avatar ${seed}">
         </button>`).join("")}</div>
       <div class="profile-actions">
