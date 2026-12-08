@@ -168,6 +168,7 @@ alter table public.messages enable row level security;
 revoke all on public.profiles, public.user_locations, public.friendships,
   public.conversations, public.conversation_members, public.messages from anon, authenticated;
 grant select, insert, update on public.profiles to authenticated;
+grant select on public.friendships to authenticated;
 grant select, insert on public.messages to authenticated;
 grant usage on schema public to authenticated;
 
@@ -181,6 +182,14 @@ drop policy if exists "Members can update their own profile" on public.profiles;
 create policy "Members can update their own profile"
   on public.profiles for update to authenticated
   using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+drop policy if exists "Members can read their own friendships" on public.friendships;
+create policy "Members can read their own friendships"
+  on public.friendships for select to authenticated
+  using (
+    requester_id = (select auth.uid())
+    or addressee_id = (select auth.uid())
+  );
 
 drop policy if exists "Members can read messages in their conversations" on public.messages;
 create policy "Members can read messages in their conversations"
@@ -615,6 +624,15 @@ begin
         and tablename = 'messages'
     ) then
     execute 'alter publication supabase_realtime add table public.messages';
+  end if;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+    and not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'friendships'
+    ) then
+    execute 'alter publication supabase_realtime add table public.friendships';
   end if;
 end;
 $$;
