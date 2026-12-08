@@ -1060,13 +1060,6 @@ stable
 security definer
 set search_path = ''
 as $$
-  select 'munu-avatars'::text, o.name::text, 'avatar'::text, null::uuid
-  from storage.objects o
-  where o.bucket_id = 'munu-avatars'
-    and coalesce(o.updated_at, o.created_at) <= p_now - interval '24 hours'
-
-  union
-
   select 'munu-reels'::text, r.video_path, 'reel'::text, r.id
   from public.reels r
   where r.expires_at <= p_now
