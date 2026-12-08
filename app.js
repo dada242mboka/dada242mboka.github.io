@@ -56,6 +56,7 @@ const state = {
   nearbyProfiles: [],
   locationWatchId: null,
   activeChatChannel: null,
+  notificationChannel: null,
   newsRefreshTimer: null
 };
 
@@ -180,6 +181,26 @@ const englishText = {
   "ans": "years old",
   "Notifications": "Notifications",
   "Demandes d’amis": "Friend requests",
+  "Paramètres des notifications": "Notification settings",
+  "Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.": "Choose which alerts you want to receive while Munu is open.",
+  "Autoriser les notifications": "Allow notifications",
+  "Cliquez pour demander l’autorisation au navigateur.": "Click to request permission from your browser.",
+  "Notifications autorisées.": "Notifications are allowed.",
+  "Notifications déjà autorisées": "Notifications already allowed",
+  "Les notifications sont bloquées dans les paramètres de votre navigateur.": "Notifications are blocked in your browser settings.",
+  "Autorisation bloquée dans le navigateur": "Permission blocked in your browser",
+  "Ce navigateur ne prend pas en charge les notifications système.": "This browser does not support system notifications.",
+  "Navigateur incompatible": "Unsupported browser",
+  "Ouvre Munu en HTTPS (ou sur localhost) pour autoriser les notifications.": "Open Munu over HTTPS (or localhost) to allow notifications.",
+  "Connexion sécurisée requise": "Secure connection required",
+  "Activer les alertes": "Enable alerts",
+  "Recevoir une alerte pour les nouvelles demandes d’amis.": "Get an alert for new friend requests.",
+  "Recevoir une alerte pour les nouveaux messages.": "Get an alert for new messages.",
+  "Munu doit rester ouvert pour recevoir ces alertes.": "Munu must remain open to receive these alerts.",
+  "Nouvelle demande d’ami": "New friend request",
+  "Vous avez reçu une nouvelle demande d’ami.": "You received a new friend request.",
+  "Nouveau message": "New message",
+  "Vous avez reçu un nouveau message.": "You received a new message.",
   "Chargement des demandes...": "Loading requests...",
   "Aucune demande d’ami pour le moment.": "No friend requests yet.",
   "vous a envoyé une demande d’ami": "sent you a friend request",
@@ -236,6 +257,7 @@ const englishText = {
   "Mes réels": "My reels",
   "Apparence": "Appearance",
   "Paramètres du profil": "Profile settings",
+  "Choisir les alertes du navigateur": "Choose browser alerts",
   "Enregistrer les modifications": "Save changes",
   "Importer une image ou choisir un avatar": "Upload an image or choose an avatar",
   "Visibilité du profil": "Profile visibility",
@@ -1020,6 +1042,7 @@ function dashboard() {
       ${bottomNav()}
     </main>
   `);
+  startNotificationListener();
   document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
     clearViewedProfile();
     state.profileReturnConversation = null;
@@ -1614,6 +1637,82 @@ function stopNearbyWatch() {
 function notificationsView() {
   return `<div class="view-title"><h2>Notifications</h2><span>Demandes d’amis</span></div>
     <div id="friend-requests"><p class="scan-empty-copy">Chargement des demandes...</p></div>`;
+}
+
+function notificationPreferenceKey() {
+  return `munu-notifications-${state.user.id}`;
+}
+
+function readNotificationPreferences() {
+  const key = notificationPreferenceKey();
+  return {
+    enabled: localStorage.getItem(`${key}-enabled`) === "true",
+    friendRequests: localStorage.getItem(`${key}-friend-requests`) !== "false",
+    messages: localStorage.getItem(`${key}-messages`) !== "false"
+  };
+}
+
+function saveNotificationPreferences(preferences) {
+  const key = notificationPreferenceKey();
+  localStorage.setItem(`${key}-enabled`, String(preferences.enabled));
+  localStorage.setItem(`${key}-friend-requests`, String(preferences.friendRequests));
+  localStorage.setItem(`${key}-messages`, String(preferences.messages));
+}
+
+function showSystemNotification(type) {
+  const preferences = readNotificationPreferences();
+  if (!preferences.enabled || !preferences[type] || !document.hidden || Notification.permission !== "granted") return;
+
+  const isFriendRequest = type === "friendRequests";
+  const notification = new Notification(translateText(isFriendRequest ? "Nouvelle demande d’ami" : "Nouveau message"), {
+    body: translateText(isFriendRequest ? "Vous avez reçu une nouvelle demande d’ami." : "Vous avez reçu un nouveau message."),
+    tag: `munu-${type}`
+  });
+  notification.onclick = () => {
+    window.focus();
+    if (isFriendRequest) {
+      state.dashboardView = "notifications";
+      renderDashboardView();
+    } else {
+      openMessages();
+    }
+    notification.close();
+  };
+}
+
+function startNotificationListener() {
+  if (!state.user || !supabaseClient || typeof Notification === "undefined" || !window.isSecureContext) return;
+  const preferences = readNotificationPreferences();
+  if (!preferences.enabled || Notification.permission !== "granted" || state.notificationChannel) return;
+
+  state.notificationChannel = supabaseClient
+    .channel(`munu-notifications-${state.user.id}`)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "friendships",
+      filter: `addressee_id=eq.${state.user.id}`
+    }, event => {
+      if (event.new.status === "pending") showSystemNotification("friendRequests");
+    })
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "messages"
+    }, event => {
+      if (event.new.sender_id !== state.user.id) showSystemNotification("messages");
+    })
+    .subscribe((status, error) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.error("Notification subscription failed:", error || status);
+      }
+    });
+}
+
+function stopNotificationListener() {
+  if (!state.notificationChannel || !supabaseClient) return;
+  supabaseClient.removeChannel(state.notificationChannel);
+  state.notificationChannel = null;
 }
 
 async function loadFriendRequests() {
@@ -2493,6 +2592,7 @@ function openProfileSettings() {
         <input id="auto-scan" type="checkbox" class="settings-switch"></label>
       <label class="setting-row"><span><strong>Messages</strong><small>Autoriser les demandes de message</small></span>
         <input id="allow-messages" type="checkbox" class="settings-switch"></label>
+      <button class="settings-theme-link" id="settings-notifications">${icon("bell", 20)}<span><strong>Notifications</strong><small>Choisir les alertes du navigateur</small></span><span>›</span></button>
       <button class="settings-theme-link" id="settings-language">${icon("globe", 20)}<span><strong>Langue</strong><small>Choisir la langue d’utilisation de l’application</small></span><span>›</span></button>
       <button class="settings-theme-link" id="settings-theme">${icon("settings", 20)}<span><strong>Apparence et thème</strong><small>Choisir le thème de l’application</small></span><span>›</span></button>
       <button class="settings-theme-link" id="settings-discussions">${icon("chat", 20)}<span><strong>Discussions</strong><small>Personnaliser le fond d’écran de chaque discussion</small></span><span>›</span></button>
@@ -2534,6 +2634,10 @@ function openProfileSettings() {
     modal.remove();
     openProfileEditor();
   };
+  modal.querySelector("#settings-notifications").onclick = () => {
+    modal.remove();
+    openNotificationSettings();
+  };
   modal.querySelector("#settings-language").onclick = () => {
     modal.remove();
     openLanguageSettings(false);
@@ -2556,8 +2660,97 @@ function openProfileSettings() {
   };
 }
 
+function openNotificationSettings() {
+  const preferences = readNotificationPreferences();
+  const notificationSupported = typeof Notification !== "undefined";
+  const permissionGranted = notificationSupported && Notification.permission === "granted";
+  const secureContext = window.isSecureContext;
+  const permissionMessage = !notificationSupported
+    ? "Ce navigateur ne prend pas en charge les notifications système."
+    : !secureContext
+      ? "Ouvre Munu en HTTPS (ou sur localhost) pour autoriser les notifications."
+      : Notification.permission === "granted"
+        ? "Notifications autorisées."
+        : Notification.permission === "denied"
+          ? "Les notifications sont bloquées dans les paramètres de votre navigateur."
+          : "Cliquez pour demander l’autorisation au navigateur.";
+  const permissionButtonLabel = !notificationSupported
+    ? "Navigateur incompatible"
+    : !secureContext
+      ? "Connexion sécurisée requise"
+      : Notification.permission === "granted"
+        ? "Notifications déjà autorisées"
+        : Notification.permission === "denied"
+          ? "Autorisation bloquée dans le navigateur"
+          : "Autoriser les notifications";
+  const modal = createModal("Paramètres des notifications", `
+    <p class="notification-settings-description">Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.</p>
+    <div class="settings-list notification-settings-list">
+      <div class="notification-permission">
+        <span id="notification-permission-status" role="status">${permissionMessage}</span>
+        <button class="small-btn" id="request-notification-permission" type="button" ${!notificationSupported || !secureContext || Notification.permission !== "default" ? "disabled" : ""}>${permissionButtonLabel}</button>
+      </div>
+      <label class="setting-row"><span><strong>Activer les alertes</strong><small>Munu doit rester ouvert pour recevoir ces alertes.</small></span>
+        <input id="notifications-enabled" type="checkbox" class="settings-switch" ${preferences.enabled ? "checked" : ""} ${permissionGranted ? "" : "disabled"}></label>
+      <label class="setting-row"><span><strong>Demandes d’amis</strong><small>Recevoir une alerte pour les nouvelles demandes d’amis.</small></span>
+        <input id="notify-friend-requests" type="checkbox" class="settings-switch" ${preferences.friendRequests ? "checked" : ""} ${preferences.enabled ? "" : "disabled"}></label>
+      <label class="setting-row"><span><strong>Messages</strong><small>Recevoir une alerte pour les nouveaux messages.</small></span>
+        <input id="notify-messages" type="checkbox" class="settings-switch" ${preferences.messages ? "checked" : ""} ${preferences.enabled ? "" : "disabled"}></label>
+    </div>`);
+  const enabled = modal.querySelector("#notifications-enabled");
+  const friendRequests = modal.querySelector("#notify-friend-requests");
+  const messages = modal.querySelector("#notify-messages");
+  const updatePreferences = () => {
+    const updatedPreferences = {
+      enabled: enabled.checked,
+      friendRequests: friendRequests.checked,
+      messages: messages.checked
+    };
+    try {
+      saveNotificationPreferences(updatedPreferences);
+      friendRequests.disabled = !updatedPreferences.enabled;
+      messages.disabled = !updatedPreferences.enabled;
+      if (updatedPreferences.enabled) startNotificationListener();
+      else stopNotificationListener();
+    } catch (error) {
+      alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    }
+  };
+  enabled.onchange = updatePreferences;
+  friendRequests.onchange = updatePreferences;
+  messages.onchange = updatePreferences;
+  modal.querySelector("#request-notification-permission").onclick = async event => {
+    const button = event.currentTarget;
+    const status = modal.querySelector("#notification-permission-status");
+    button.disabled = true;
+    try {
+      const permission = await Notification.requestPermission();
+      status.textContent = translateText(permission === "granted"
+        ? "Notifications autorisées."
+        : permission === "denied"
+          ? "Les notifications sont bloquées dans les paramètres de votre navigateur."
+          : "Cliquez pour demander l’autorisation au navigateur.");
+      button.textContent = translateText(permission === "granted"
+        ? "Notifications déjà autorisées"
+        : permission === "denied"
+          ? "Autorisation bloquée dans le navigateur"
+          : "Autoriser les notifications");
+      button.disabled = permission !== "default";
+      if (permission === "granted") {
+        enabled.disabled = false;
+        enabled.checked = true;
+        updatePreferences();
+      }
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  };
+}
+
 async function signOut() {
   stopNearbyWatch();
+  stopNotificationListener();
   if (state.activeChatChannel) {
     supabaseClient.removeChannel(state.activeChatChannel);
     state.activeChatChannel = null;
