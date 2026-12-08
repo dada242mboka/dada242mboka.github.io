@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 type ExpiredMedia = {
   bucket_id: string;
   object_path: string;
-  media_type: "avatar" | "photo_post" | "reel";
+  media_type: "photo_post" | "reel";
   record_id: string | null;
 };
 
@@ -52,12 +52,11 @@ Deno.serve(async request => {
 
   const expiredMedia = (data || []) as ExpiredMedia[];
   if (!expiredMedia.length) {
-    return jsonResponse({ removed: { avatars: 0, photos: 0, reels: 0 } });
+    return jsonResponse({ removed: { photos: 0, reels: 0 } });
   }
 
   const pathsFor = (bucket: string) =>
     expiredMedia.filter(media => media.bucket_id === bucket).map(media => media.object_path);
-  const avatarPaths = [...new Set(pathsFor("munu-avatars"))];
   const photoPaths = pathsFor("munu-photo-posts");
   const reelPaths = pathsFor("munu-reels");
   const recordIdsFor = (mediaType: "photo_post" | "reel") => [...new Set(expiredMedia
@@ -68,17 +67,7 @@ Deno.serve(async request => {
   const reelIds = recordIdsFor("reel");
 
   try {
-    for (let index = 0; index < avatarPaths.length; index += 100) {
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .update({ avatar_url: null, avatar_type: "avatar", updated_at: new Date().toISOString() })
-        .eq("avatar_type", "image")
-        .in("avatar_url", avatarPaths.slice(index, index + 100));
-      if (profileError) throw new Error(`Could not reset expired profile photos: ${profileError.message}`);
-    }
-
-    const [removedAvatars, removedPhotos, removedReels] = await Promise.all([
-      removeObjects(supabase, "munu-avatars", avatarPaths),
+    const [removedPhotos, removedReels] = await Promise.all([
       removeObjects(supabase, "munu-photo-posts", photoPaths),
       removeObjects(supabase, "munu-reels", reelPaths)
     ]);
@@ -99,7 +88,7 @@ Deno.serve(async request => {
     }
 
     return jsonResponse({
-      removed: { avatars: removedAvatars, photos: removedPhotos, reels: removedReels }
+      removed: { photos: removedPhotos, reels: removedReels }
     });
   } catch (cleanupError) {
     const message = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
