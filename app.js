@@ -183,6 +183,7 @@ const englishText = {
   "Demandes d’amis": "Friend requests",
   "Paramètres des notifications": "Notification settings",
   "Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.": "Choose which alerts you want to receive while Munu is open.",
+  "Notifications du navigateur": "Browser notifications",
   "Autoriser les notifications": "Allow notifications",
   "Cliquez pour demander l’autorisation au navigateur.": "Click to request permission from your browser.",
   "Notifications autorisées.": "Notifications are allowed.",
@@ -367,6 +368,9 @@ const englishText = {
   "Impossible de publier ce réel : ": "Could not post this reel: ",
   "Impossible de modifier le j’aime : ": "Could not update the like: ",
   "Impossible d’ajouter le commentaire : ": "Could not add the comment: ",
+  "Impossible de charger les interactions des actualités : ": "Could not load news interactions: ",
+  "Impossible de modifier le j’aime sur cette actualité : ": "Could not update this news like: ",
+  "Impossible de charger les commentaires de cette actualité : ": "Could not load comments for this news article: ",
   "Formats acceptés : MP4 ou WebM.": "Accepted formats: MP4 or WebM.",
   "La vidéo doit faire 50 Mo maximum.": "The video must be 50 MB or smaller.",
   "La vidéo doit durer entre 1 et 60 secondes.": "The video must be between 1 and 60 seconds.",
@@ -1158,6 +1162,21 @@ async function loadNewsFeed(view) {
     if (!feed.isConnected) return;
 
     const articles = data.articles;
+    if (articles.some(article => !article.id)) {
+      throw new Error("Les articles ne contiennent pas leur identifiant. Appliquez la mise à jour Supabase.");
+    }
+    const { data: interactions, error: interactionsError } = await supabaseClient.rpc("get_news_article_interactions", {
+      p_article_ids: articles.map(article => article.id)
+    });
+    if (interactionsError) throw interactionsError;
+    if (!feed.isConnected) return;
+    const interactionsById = new Map((interactions || []).map(item => [item.article_id, item]));
+    const articlesWithInteractions = articles.map(article => ({
+      ...article,
+      like_count: Number(interactionsById.get(article.id)?.like_count || 0),
+      comment_count: Number(interactionsById.get(article.id)?.comment_count || 0),
+      liked_by_me: Boolean(interactionsById.get(article.id)?.liked_by_me)
+    }));
     const refreshErrors = Array.isArray(data.refreshErrors) ? data.refreshErrors : [];
     const warning = renderNewsRefreshErrors(refreshErrors);
     if (!articles.length) {
@@ -1172,11 +1191,17 @@ async function loadNewsFeed(view) {
       return;
     }
 
-    feed.innerHTML = `${warning}${renderNewsSections(articles)}`;
+    feed.innerHTML = `${warning}${renderNewsSections(articlesWithInteractions)}`;
+    bindNewsPostActions(feed);
     feed.querySelectorAll(".news-image").forEach(image => {
       image.onerror = () => {
         image.hidden = true;
         if (image.nextElementSibling) image.nextElementSibling.hidden = false;
+      };
+    });
+    feed.querySelectorAll(".news-source-avatar-image").forEach(image => {
+      image.onerror = () => {
+        image.hidden = true;
       };
     });
     translateDom(feed);
@@ -1238,15 +1263,155 @@ function renderNewsArticle(article) {
   const publishedDate = Number.isFinite(publishedAt)
     ? new Date(publishedAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", { dateStyle: "short", timeStyle: "short" })
     : "";
-  return `<a class="news-card" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">
-    <div class="news-image-wrap">${imageMarkup}</div>
-    <div class="news-copy">
-      <span class="news-source">${escapeHTML(article.source_name || "GNews")}</span>
-      <h4>${escapeHTML(article.title)}</h4>
-      ${article.description ? `<p>${escapeHTML(article.description)}</p>` : ""}
-      <span class="news-read-link">Lire l’article${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</span>
+  const articleId = escapeHTML(article.id);
+  const sourceIconUrl = `${new URL(article.article_url).origin}/favicon.ico`;
+  const sourceInitial = escapeHTML((article.source_name || "GNews").slice(0, 1).toUpperCase());
+  return `<article class="news-post">
+    <header class="news-post-header">
+      <span class="news-post-avatar" aria-hidden="true">
+        <span>${sourceInitial}</span>
+        <img class="news-source-avatar-image" src="${escapeHTML(sourceIconUrl)}" alt="" loading="lazy" decoding="async">
+      </span>
+      <div class="news-post-author">
+        <strong>${escapeHTML(translateText(article.interest))}</strong>
+        <span>${escapeHTML(article.source_name || "GNews")}</span>
+      </div>
+    </header>
+    <a class="news-card" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">
+      <div class="news-image-wrap">${imageMarkup}</div>
+      <div class="news-copy">
+        <h4>${escapeHTML(article.title)}</h4>
+        ${article.description ? `<p>${escapeHTML(article.description)}</p>` : ""}
+        <span class="news-read-link">Lire l’article${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</span>
+      </div>
+    </a>
+    <div class="news-post-content">
+      <div class="news-post-actions">
+        <button class="news-like-btn ${article.liked_by_me ? "is-liked" : ""}" type="button"
+          data-article-id="${articleId}" data-count="${article.like_count}" data-liked="${article.liked_by_me}"
+          aria-pressed="${article.liked_by_me}" aria-label="${article.liked_by_me ? "Retirer le j’aime" : "J’aime"}">
+          <span class="news-heart" aria-hidden="true">♥</span><span class="news-like-count">${article.like_count}</span>
+          <span class="news-like-label">${article.liked_by_me ? "Retirer le j’aime" : "J’aime"}</span>
+        </button>
+        <button class="news-comments-toggle" type="button" data-article-id="${articleId}"
+          data-count="${article.comment_count}" aria-expanded="false">
+          <span aria-hidden="true">◯</span><span class="news-comment-count">${article.comment_count}</span>
+          <span>Commenter</span>
+        </button>
+      </div>
+      <p class="news-post-status" role="status"></p>
+      <section class="news-comments" hidden></section>
     </div>
-  </a>`;
+  </article>`;
+}
+
+function bindNewsPostActions(feed) {
+  feed.querySelectorAll(".news-like-btn").forEach(button => {
+    button.onclick = () => toggleNewsLike(button);
+  });
+  feed.querySelectorAll(".news-comments-toggle").forEach(button => {
+    button.onclick = () => toggleNewsComments(button);
+  });
+}
+
+async function toggleNewsLike(button) {
+  const articleId = button.dataset.articleId;
+  const post = button.closest(".news-post");
+  const status = post.querySelector(".news-post-status");
+  const wasLiked = button.dataset.liked === "true";
+  button.disabled = true;
+  status.textContent = "";
+  try {
+    const query = supabaseClient.from("news_likes");
+    const result = wasLiked
+      ? await query.delete().eq("article_id", articleId).eq("user_id", state.user.id)
+      : await query.insert({ article_id: articleId, user_id: state.user.id });
+    if (result.error) throw result.error;
+    const liked = !wasLiked;
+    const count = Math.max(0, Number(button.dataset.count) + (liked ? 1 : -1));
+    button.dataset.liked = String(liked);
+    button.dataset.count = String(count);
+    button.setAttribute("aria-pressed", String(liked));
+    button.setAttribute("aria-label", translateText(liked ? "Retirer le j’aime" : "J’aime"));
+    button.classList.toggle("is-liked", liked);
+    button.querySelector(".news-like-count").textContent = String(count);
+    button.querySelector(".news-like-label").textContent = translateText(liked ? "Retirer le j’aime" : "J’aime");
+  } catch (error) {
+    status.textContent = translateText("Impossible de modifier le j’aime sur cette actualité : ") + error.message;
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+async function toggleNewsComments(button) {
+  const post = button.closest(".news-post");
+  const panel = post.querySelector(".news-comments");
+  const isOpen = !panel.hidden;
+  panel.hidden = isOpen;
+  button.setAttribute("aria-expanded", String(!isOpen));
+  if (!isOpen && panel.dataset.loaded !== "true") {
+    await loadNewsComments(button.dataset.articleId, panel);
+  }
+}
+
+async function loadNewsComments(articleId, panel) {
+  panel.dataset.loaded = "false";
+  panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des commentaires..."))}</p>`;
+  try {
+    const { data, error } = await supabaseClient.rpc("list_news_article_comments", { p_article_id: articleId });
+    if (error) throw error;
+    const comments = await Promise.all((data || []).map(async comment => ({
+      ...comment,
+      avatarUrl: await resolveAvatarUrl(comment.avatar_url)
+    })));
+    const commentMarkup = comments.length
+      ? comments.map(comment => {
+        const name = comment.display_name || "Membre";
+        const avatarMarkup = comment.avatarUrl
+          ? `<img class="news-comment-avatar" src="${escapeHTML(comment.avatarUrl)}" alt="">`
+          : `<span class="news-comment-avatar news-avatar-initial">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+        return `<div class="news-comment">${avatarMarkup}<p><strong>${escapeHTML(name)}</strong> ${escapeHTML(comment.body)}</p></div>`;
+      }).join("")
+      : `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun commentaire pour le moment."))}</p>`;
+    panel.innerHTML = `${commentMarkup}
+      <form class="news-comment-form">
+        <input maxlength="500" placeholder="Écrire un commentaire..." required>
+        <button class="small-btn" type="submit">Envoyer</button>
+      </form>
+      <p class="news-comment-status" role="status"></p>`;
+    panel.dataset.loaded = "true";
+    translateDom(panel);
+    panel.querySelector(".news-comment-form").onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const input = form.querySelector("input");
+      const body = input.value.trim();
+      const submit = form.querySelector("button");
+      const status = panel.querySelector(".news-comment-status");
+      if (!body) return;
+      submit.disabled = true;
+      status.textContent = "";
+      try {
+        const { error: insertError } = await supabaseClient.from("news_comments").insert({
+          article_id: articleId,
+          user_id: state.user.id,
+          body
+        });
+        if (insertError) throw insertError;
+        const toggle = panel.closest(".news-post").querySelector(".news-comments-toggle");
+        const count = Number(toggle.dataset.count) + 1;
+        toggle.dataset.count = String(count);
+        toggle.querySelector(".news-comment-count").textContent = String(count);
+        await loadNewsComments(articleId, panel);
+      } catch (error) {
+        status.textContent = translateText("Impossible d’ajouter le commentaire : ") + error.message;
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+    };
+  } catch (error) {
+    panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires de cette actualité : ") + error.message)}</p>`;
+  }
 }
 
 function searchView() {
@@ -2661,7 +2826,13 @@ function openProfileSettings() {
 }
 
 function openNotificationSettings() {
-  const preferences = readNotificationPreferences();
+  let preferences;
+  try {
+    preferences = readNotificationPreferences();
+  } catch (error) {
+    alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    return;
+  }
   const notificationSupported = typeof Notification !== "undefined";
   const permissionGranted = notificationSupported && Notification.permission === "granted";
   const secureContext = window.isSecureContext;
@@ -2701,16 +2872,16 @@ function openNotificationSettings() {
   const friendRequests = modal.querySelector("#notify-friend-requests");
   const messages = modal.querySelector("#notify-messages");
   const updatePreferences = () => {
-    const updatedPreferences = {
+    preferences = {
       enabled: enabled.checked,
       friendRequests: friendRequests.checked,
       messages: messages.checked
     };
     try {
-      saveNotificationPreferences(updatedPreferences);
-      friendRequests.disabled = !updatedPreferences.enabled;
-      messages.disabled = !updatedPreferences.enabled;
-      if (updatedPreferences.enabled) startNotificationListener();
+      saveNotificationPreferences(preferences);
+      friendRequests.disabled = !preferences.enabled;
+      messages.disabled = !preferences.enabled;
+      if (preferences.enabled) startNotificationListener();
       else stopNotificationListener();
     } catch (error) {
       alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
