@@ -1183,14 +1183,88 @@ create table if not exists public.news_refresh_state (
 create index if not exists news_articles_feed_idx
   on public.news_articles (language, interest, expires_at, published_at desc);
 
+create table if not exists public.news_likes (
+  article_id uuid not null references public.news_articles(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (article_id, user_id)
+);
+
+create table if not exists public.news_comments (
+  id uuid primary key default gen_random_uuid(),
+  article_id uuid not null references public.news_articles(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 500),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists news_comments_article_created
+  on public.news_comments (article_id, created_at desc);
+
 alter table public.news_articles enable row level security;
 alter table public.news_refresh_state enable row level security;
+alter table public.news_likes enable row level security;
+alter table public.news_comments enable row level security;
 
 revoke all on public.news_articles, public.news_refresh_state from public, anon, authenticated;
 grant select, insert, update, delete on public.news_articles to service_role;
+revoke all on public.news_likes, public.news_comments from public, anon, authenticated;
+grant select, insert, delete on public.news_likes, public.news_comments to authenticated;
 
-create or replace function public.get_my_news_feed(p_language text, p_limit integer default 100)
+create or replace function public.can_view_news_article(p_article_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select auth.uid() is not null and exists (
+    select 1
+    from public.news_articles n
+    join public.profiles p on p.id = (select auth.uid())
+    where n.id = p_article_id
+      and n.expires_at > now()
+      and n.interest = any(coalesce(p.interests, array[]::text[]))
+  );
+$$;
+
+revoke all on function public.can_view_news_article(uuid) from public, anon;
+grant execute on function public.can_view_news_article(uuid) to authenticated;
+
+drop policy if exists "Members can read likes on visible news articles" on public.news_likes;
+create policy "Members can read likes on visible news articles"
+  on public.news_likes for select to authenticated
+  using (public.can_view_news_article(article_id));
+drop policy if exists "Members can like visible news articles" on public.news_likes;
+create policy "Members can like visible news articles"
+  on public.news_likes for insert to authenticated
+  with check (user_id = (select auth.uid()) and public.can_view_news_article(article_id));
+drop policy if exists "Members can remove their own news likes" on public.news_likes;
+create policy "Members can remove their own news likes"
+  on public.news_likes for delete to authenticated
+  using (user_id = (select auth.uid()) and public.can_view_news_article(article_id));
+
+drop policy if exists "Members can read comments on visible news articles" on public.news_comments;
+create policy "Members can read comments on visible news articles"
+  on public.news_comments for select to authenticated
+  using (public.can_view_news_article(article_id));
+drop policy if exists "Members can comment on visible news articles" on public.news_comments;
+create policy "Members can comment on visible news articles"
+  on public.news_comments for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and char_length(btrim(body)) between 1 and 500
+    and public.can_view_news_article(article_id)
+  );
+drop policy if exists "Members can delete their own news comments" on public.news_comments;
+create policy "Members can delete their own news comments"
+  on public.news_comments for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+drop function if exists public.get_my_news_feed(text, integer);
+create function public.get_my_news_feed(p_language text, p_limit integer default 100)
 returns table (
+  id uuid,
   interest text,
   title text,
   description text,
@@ -1215,6 +1289,7 @@ begin
 
   return query
     select
+      n.id,
       n.interest,
       n.title,
       n.description,
@@ -1234,6 +1309,76 @@ begin
     limit least(greatest(coalesce(p_limit, 100), 1), 100);
 end;
 $$;
+
+create or replace function public.get_news_article_interactions(p_article_ids uuid[])
+returns table (
+  article_id uuid,
+  like_count integer,
+  comment_count integer,
+  liked_by_me boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  return query
+    select
+      n.id,
+      (select count(*)::integer from public.news_likes l where l.article_id = n.id),
+      (select count(*)::integer from public.news_comments c where c.article_id = n.id),
+      exists (
+        select 1
+        from public.news_likes l
+        where l.article_id = n.id
+          and l.user_id = (select auth.uid())
+      )
+    from public.news_articles n
+    where n.id = any(coalesce(p_article_ids, array[]::uuid[]))
+      and public.can_view_news_article(n.id);
+end;
+$$;
+
+create or replace function public.list_news_article_comments(p_article_id uuid)
+returns table (
+  user_id uuid,
+  display_name text,
+  avatar_url text,
+  body text,
+  created_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+  if not public.can_view_news_article(p_article_id) then
+    raise exception 'News article is unavailable.';
+  end if;
+
+  return query
+    select p.id, p.display_name, p.avatar_url, c.body, c.created_at
+    from public.news_comments c
+    join public.profiles p on p.id = c.user_id
+    where c.article_id = p_article_id
+    order by c.created_at desc
+    limit 100;
+end;
+$$;
+
+revoke all on function public.get_news_article_interactions(uuid[]) from public, anon;
+revoke all on function public.list_news_article_comments(uuid) from public, anon;
+grant execute on function public.get_news_article_interactions(uuid[]) to authenticated;
+grant execute on function public.list_news_article_comments(uuid) to authenticated;
 
 create or replace function public.claim_news_refresh(p_interest text, p_language text)
 returns uuid
