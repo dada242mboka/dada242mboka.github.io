@@ -207,20 +207,28 @@ button { cursor: pointer; }
 .news-card { display: block; color: var(--ink); text-decoration: none; }
 .news-image-wrap { position: relative; display: grid; aspect-ratio: 1; place-items: center; overflow: hidden; background: linear-gradient(145deg, #446b55, #17231f); }
 .news-image { width: 100%; height: 100%; object-fit: cover; }
-.news-image.news-video-thumbnail { object-fit: contain; background: #171717; }
-.news-media-link { position: absolute; z-index: 1; inset: 0; }
-.news-video-play { position: absolute; z-index: 2; display: grid; width: 62px; height: 62px; place-items: center; border: 0; border-radius: 50%; color: #fff; background: rgba(0,0,0,.72); font-size: 24px; text-decoration: none; }
-.news-video-play-button { cursor: pointer; }
-.news-video-play[hidden] { display: none; }
-.news-video-play:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.news-video-iframe { position: absolute; z-index: 3; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
-.news-video-iframe[hidden] { display: none; }
+.news-image-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: #fff; font-size: 12px; }
+.news-image-wrap, .news-video-wrap { position: relative; display: grid; aspect-ratio: 16 / 9; place-items: center; overflow: hidden; background: linear-gradient(145deg, #446b55, #17231f); border-radius: 12px; }
+.news-image { width: 100%; height: 100%; object-fit: cover; display: block; }
 .news-image-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: #fff; font-size: 12px; }
 .news-image-placeholder[hidden] { display: none; }
+/* Vidéo YouTube */
+.news-video-wrap { position: relative; }
+.news-video-link { display: block; width: 100%; height: 100%; position: relative; }
+.news-video-badge {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  background: rgba(0,0,0,0.75);
+  color: #fff;
+  font: 700 11px "Manrope", sans-serif;
+  padding: 2px 8px;
+  border-radius: 4px;
+  backdrop-filter: blur(4px);
+}
+.news-video-link:active .news-video-badge { opacity: 0.8; }
 .news-copy { padding: 12px 14px 14px; }
 .news-copy h4 { margin: 0 0 7px; font: 800 16px/1.3 "Manrope", sans-serif; }
-.news-copy h4 a { color: inherit; text-decoration: none; }
-.news-copy h4 a:hover { text-decoration: underline; }
 .news-copy p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .news-read-link { display: block; margin-top: 10px; color: var(--green); font-size: 12px; font-weight: 800; }
 .news-post-content { padding: 0 14px 12px; }

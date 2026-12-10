@@ -140,11 +140,9 @@ const englishText = {
   "Passer pour plus tard": "Skip for now",
   "Actualités": "News",
   "Actualités selon vos centres d’intérêt": "News based on your interests",
-  "Vidéos YouTube et Dailymotion, articles RSS : le fil est actualisé toutes les 15 minutes. Les contenus expirent après 24 heures.": "YouTube and Dailymotion videos, RSS articles: the feed refreshes every 15 minutes. Content expires after 24 hours.",
+  "Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.": "Topics selected in your profile refresh automatically. Articles expire after 24 hours.",
   "Chargement des actualités...": "Loading news...",
   "Lire l’article": "Read article",
-  "Regarder la vidéo": "Watch video",
-  "Lire la vidéo": "Play video",
   "Publié": "Published",
   "Aucune actualité récente pour ces centres d’intérêt.": "No recent news for these interests.",
   "Aucun article n’est disponible pour le moment.": "No articles are available right now.",
@@ -308,10 +306,7 @@ const englishText = {
   "Données et stockage :": "Data and storage:",
   "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
   "Actualités :": "News:",
-  "les titres, extraits, liens d’images et identifiants de vidéos sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les rubriques et la langue sont utilisées côté serveur pour interroger YouTube Data API v3, Dailymotion et les flux RSS de France 24 et RFI; aucun identifiant de compte, message ou position n’est transmis à ces sources. Les vidéos sont lues par les lecteurs officiels YouTube ou Dailymotion uniquement après action de l’utilisateur; elles ne sont ni téléchargées ni recompressées. Les images restent hébergées par leurs fournisseurs et se chargent à la demande. L’utilisation de YouTube est soumise aux": "News headlines, excerpts, image links and video IDs are cached in Supabase for 24 hours and then automatically deleted. Topics and language are used server-side to query YouTube Data API v3, Dailymotion, and the France 24 and RFI RSS feeds; no account identifier, message or location is sent to these sources. Videos are played in the official YouTube or Dailymotion players only after a user action; they are not downloaded or recompressed. Images remain hosted by their providers and load on demand. YouTube use is subject to the",
-  "Conditions d’utilisation de YouTube": "YouTube Terms of Service",
-  "et à la": "and the",
-  "Politique de confidentialité de Google": "Google Privacy Policy",
+  "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews via Supabase pour rechercher ces articles; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs et les articles s’ouvrent sur leur source originale.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to news sources through Supabase (GNews, or RFI’s RSS feed for French-language music); account identifiers, messages and location are not included. Articles open at their original sources.",
   "Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.": "This information is a draft, not legal advice. Before launch, it must be reviewed and completed with the official publisher, hosting provider, retention periods and actual data processing activities.",
   "© 2026 Munu app. Tous droits réservés.": "© 2026 Munu app. All rights reserved.",
   "Choisissez un fond d’écran différent pour chaque conversation.": "Choose a different wallpaper for each chat.",
@@ -1143,7 +1138,7 @@ function renderDashboardView() {
 
 function menuView() {
   return `<div class="view-title"><h2>Actualités</h2></div>
-    <p class="news-intro">Vidéos YouTube et Dailymotion, articles RSS : le fil est actualisé toutes les 15 minutes. Les contenus expirent après 24 heures.</p>
+    <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
     <div class="news-feed" id="news-feed" aria-live="polite">
       <p class="scan-empty-copy">Chargement des actualités...</p>
     </div>`;
@@ -1193,7 +1188,6 @@ async function loadNewsFeed(view) {
           : "Aucune actualité récente pour ces centres d’intérêt.";
         feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText(emptyMessage))}</p>`;
       }
-      scheduleNewsRefresh(view);
       return;
     }
 
@@ -1211,7 +1205,7 @@ async function loadNewsFeed(view) {
       };
     });
     translateDom(feed);
-    scheduleNewsRefresh(view);
+    scheduleNewsRefresh(articles, view);
   } catch (error) {
     if (feed.isConnected) {
       const response = error && error.context;
@@ -1219,14 +1213,16 @@ async function loadNewsFeed(view) {
         ? translateText("La fonction Supabase news-feed n’est pas déployée.")
         : `${error.message || "Erreur inconnue."}${response && response.status ? ` (HTTP ${response.status})` : ""}`;
       feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + message)}</p>`;
-      scheduleNewsRefresh(view);
     }
   }
 }
 
-function scheduleNewsRefresh(view) {
-  if (state.newsRefreshTimer) window.clearTimeout(state.newsRefreshTimer);
-  const delay = 15 * 60 * 1000;
+function scheduleNewsRefresh(articles, view) {
+  const expiries = articles
+    .map(article => Date.parse(article.expires_at))
+    .filter(expiry => Number.isFinite(expiry) && expiry > Date.now());
+  if (!expiries.length) return;
+  const delay = Math.max(5000, Math.min(...expiries) - Date.now() + 5000);
   state.newsRefreshTimer = window.setTimeout(() => {
     state.newsRefreshTimer = null;
     if (state.dashboardView === "menu" && view.isConnected) loadNewsFeed(view);
@@ -1254,100 +1250,50 @@ function renderNewsSections(articles) {
   return Array.from(sections.entries()).map(([interest, items]) => `
     <section class="news-topic">
       <h3>${escapeHTML(translateText(interest))}</h3>
-      <div class="news-cards">${mixNewsSources(items, 6).map(renderNewsArticle).join("")}</div>
+      <div class="news-cards">${items.slice(0, 3).map(renderNewsArticle).join("")}</div>
     </section>`).join("");
 }
 
-function mixNewsSources(articles, limit) {
-  const sources = new Map();
-  articles.forEach(article => {
-    const source = article.video_provider || "rss";
-    if (!sources.has(source)) sources.set(source, []);
-    sources.get(source).push(article);
-  });
-  const mixed = [];
-  const queues = Array.from(sources.values());
-  while (mixed.length < limit && queues.some(queue => queue.length)) {
-    queues.forEach(queue => {
-      if (mixed.length < limit && queue.length) mixed.push(queue.shift());
-    });
-  }
-  return mixed;
-}
-
-function trustedNewsEmbedUrl(value) {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:") return null;
-    if (url.hostname === "www.youtube-nocookie.com" && /^\/embed\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
-      url.searchParams.set("autoplay", "1");
-      url.searchParams.set("rel", "0");
-      return url.toString();
-    }
-    if (url.hostname === "geo.dailymotion.com" && /^\/player\/[A-Za-z0-9_-]+\.html$/.test(url.pathname)) {
-      const videoId = url.searchParams.get("video");
-      if (!videoId || !/^[A-Za-z0-9_-]+$/.test(videoId)) return null;
-      url.searchParams.set("autoplay", "1");
-      return url.toString();
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 function renderNewsArticle(article) {
-  const isVideo = article.media_type === "video";
-  const imageMarkup = article.image_url
-    ? `<img class="news-image${isVideo ? " news-video-thumbnail" : ""}" src="${escapeHTML(article.image_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-       <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>`
-    : `<div class="news-image-placeholder">${escapeHTML(translateText("Image indisponible"))}</div>`;
+  const isVideo = article.media_type === "video" && article.video_id;
+  const mediaMarkup = isVideo
+    ? `<div class="news-video-wrap">
+         <a href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer" class="news-video-link">
+           <img class="news-image" src="${escapeHTML(article.image_url)}" alt="${escapeHTML(article.title || "Vidéo")}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+           <div class="news-video-badge">YouTube</div>
+           <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>
+         </a>
+       </div>`
+    : article.image_url
+      ? `<img class="news-image" src="${escapeHTML(article.image_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+         <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>`
+      : `<div class="news-image-placeholder">${escapeHTML(translateText("Image indisponible"))}</div>`;
   const publishedAt = Date.parse(article.published_at);
   const publishedDate = Number.isFinite(publishedAt)
     ? new Date(publishedAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", { dateStyle: "short", timeStyle: "short" })
     : "";
   const articleId = escapeHTML(article.id);
-  let sourceOrigin = "";
-  try {
-    sourceOrigin = new URL(article.source_url || article.article_url).origin;
-  } catch {
-    sourceOrigin = "";
-  }
-  const sourceIconUrl = sourceOrigin ? `${sourceOrigin}/favicon.ico` : "";
-  const sourceInitial = escapeHTML((article.source_name || "RSS").slice(0, 1).toUpperCase());
-  const embedUrl = isVideo ? trustedNewsEmbedUrl(article.embed_url) : null;
-  const videoPlayMarkup = isVideo
-    ? embedUrl
-      ? `<button class="news-video-play news-video-play-button" type="button" data-embed-url="${escapeHTML(article.embed_url)}" aria-label="${escapeHTML(translateText("Lire la vidéo"))}">
-           <span aria-hidden="true">▶</span>
-         </button>
-         <iframe class="news-video-iframe" title="${escapeHTML(article.title)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
-           allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen hidden></iframe>`
-      : `<a class="news-video-play" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer"
-           aria-label="${escapeHTML(translateText("Regarder la vidéo"))}"><span aria-hidden="true">▶</span></a>`
-    : `<a class="news-media-link" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer"
-         aria-label="${escapeHTML(article.title)}"></a>`;
-  const contentLink = `<a href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">`;
+  const sourceIconUrl = `${new URL(article.article_url).origin}/favicon.ico`;
+  const sourceInitial = escapeHTML((article.source_name || "GNews").slice(0, 1).toUpperCase());
   return `<article class="news-post">
     <header class="news-post-header">
       <span class="news-post-avatar" aria-hidden="true">
         <span>${sourceInitial}</span>
-        ${sourceIconUrl ? `<img class="news-source-avatar-image" src="${escapeHTML(sourceIconUrl)}" alt="" loading="lazy" decoding="async">` : ""}
+        <img class="news-source-avatar-image" src="${escapeHTML(sourceIconUrl)}" alt="" loading="lazy" decoding="async">
       </span>
       <div class="news-post-author">
         <strong>${escapeHTML(translateText(article.interest))}</strong>
-        <span>${escapeHTML(article.source_name || "RSS")}</span>
+        <span>${escapeHTML(article.source_name || "GNews")}</span>
       </div>
     </header>
-    <div class="news-card">
-      <div class="news-image-wrap">${imageMarkup}${videoPlayMarkup}</div>
+    <a class="news-card" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">
+      <div class="news-image-wrap">${mediaMarkup}</div>
       <div class="news-copy">
-        <h4>${contentLink}${escapeHTML(article.title)}</a></h4>
+        <h4>${escapeHTML(article.title)}</h4>
         ${article.description ? `<p>${escapeHTML(article.description)}</p>` : ""}
-        ${contentLink}<span class="news-read-link">${translateText(isVideo ? "Regarder la vidéo" : "Lire l’article")}${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</span></a>
+        <span class="news-read-link">${isVideo ? "Voir la vidéo" : "Lire l’article"}${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</span>
       </div>
-    </div>
+    </a>
     <div class="news-post-content">
       <div class="news-post-actions">
         <button class="news-like-btn ${article.liked_by_me ? "is-liked" : ""}" type="button"
@@ -1374,16 +1320,6 @@ function bindNewsPostActions(feed) {
   });
   feed.querySelectorAll(".news-comments-toggle").forEach(button => {
     button.onclick = () => toggleNewsComments(button);
-  });
-  feed.querySelectorAll(".news-video-play-button").forEach(button => {
-    button.onclick = () => {
-      const embedUrl = trustedNewsEmbedUrl(button.dataset.embedUrl);
-      const frame = button.parentElement.querySelector(".news-video-iframe");
-      if (!embedUrl || !frame) return;
-      frame.src = embedUrl;
-      frame.hidden = false;
-      button.hidden = true;
-    };
   });
 }
 
@@ -3109,7 +3045,7 @@ function openAbout() {
         <p><strong>Mineurs :</strong> l’âge minimum est de 15 ans. Les paramètres de visibilité des 15–17 ans doivent être respectés. Munu ne doit pas utiliser leurs données à des fins de publicité ciblée.</p>
         <p><strong>Durée et droits :</strong> dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à <a href="mailto:contact@munu-app.com">contact@munu-app.com</a>.</p>
         <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
-        <p><strong>Actualités :</strong> les titres, extraits, liens d’images et identifiants de vidéos sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les rubriques et la langue sont utilisées côté serveur pour interroger YouTube Data API v3, Dailymotion et les flux RSS de France 24 et RFI; aucun identifiant de compte, message ou position n’est transmis à ces sources. Les vidéos sont lues par les lecteurs officiels YouTube ou Dailymotion uniquement après action de l’utilisateur; elles ne sont ni téléchargées ni recompressées. Les images restent hébergées par leurs fournisseurs et se chargent à la demande. L’utilisation de YouTube est soumise aux <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">Conditions d’utilisation de YouTube</a> et à la <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Politique de confidentialité de Google</a>.</p>
+        <p><strong>Actualités :</strong> les titres, extraits et images sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis aux sources d’actualité via Supabase (GNews, ou le flux RSS de RFI pour la musique en français); aucun identifiant de compte, message ou position n’est inclus. Les articles s’ouvrent sur leur source originale.</p>
       </div>
     </details>
     <p class="legal-draft-notice">Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.</p>
