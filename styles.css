@@ -220,6 +220,10 @@ button { cursor: pointer; }
 .news-image { width: 100%; height: 100%; object-fit: cover; display: block; }
 .news-image-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: #fff; font-size: 12px; }
 .news-image-placeholder[hidden] { display: none; }
+.news-video-poster { position: relative; display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; border: 0; background: transparent; }
+.news-video-poster[hidden] { display: none; }
+.news-video-poster .news-image { position: absolute; inset: 0; }
+.news-video-play { position: absolute; top: 50%; left: 50%; display: grid; width: 54px; height: 38px; place-items: center; border-radius: 10px; color: #fff; background: rgba(0,0,0,.78); font-size: 20px; transform: translate(-50%, -50%); }
 .news-iframe {
   width: 100%;
   height: 100%;
@@ -241,7 +245,22 @@ button { cursor: pointer; }
 .news-copy { padding: 12px 14px 14px; }
 .news-copy h4 { margin: 0 0 7px; font: 800 16px/1.3 "Manrope", sans-serif; }
 .news-copy p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
-.news-read-link { display: block; margin-top: 10px; color: var(--green); font-size: 12px; font-weight: 800; }
+.news-read-link { display: block; margin-top: 10px; color: var(--green); font-size: 12px; font-weight: 800; text-decoration: none; }
+.youtube-search-results { display: grid; gap: 14px; margin-bottom: 24px; }
+.youtube-result { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.youtube-result-copy { padding: 12px 14px 14px; }
+.youtube-result-copy h3 { margin: 0 0 5px; font: 800 15px/1.35 "Manrope", sans-serif; }
+.youtube-result-channel, .youtube-result-description { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.youtube-result-description { margin-top: 7px; }
+.youtube-public-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; color: var(--muted); font-size: 11px; }
+.youtube-public-stats > span, .youtube-public-stats button { display: inline-flex; align-items: center; gap: 5px; }
+.youtube-public-stats button { padding: 0; border: 0; color: inherit; background: transparent; font: inherit; }
+.youtube-public-like { color: #e44f69; font-size: 14px; }
+.youtube-comments { display: grid; gap: 9px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.youtube-comments[hidden] { display: none; }
+.youtube-comment { font-size: 12px; line-height: 1.45; }
+.youtube-comment strong { display: block; margin-bottom: 3px; }
+.youtube-comment p { margin: 0; overflow-wrap: anywhere; color: var(--muted); }
 .news-post-content { padding: 0 14px 12px; }
 .news-post-actions { display: flex; align-items: center; gap: 18px; }
 .news-post-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 0; border: 0; color: var(--ink); background: transparent; font-size: 12px; font-weight: 700; }

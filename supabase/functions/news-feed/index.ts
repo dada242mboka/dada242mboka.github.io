@@ -6,10 +6,13 @@ type NewsArticle = {
   image?: unknown;
   image_fallback?: unknown;
   url?: unknown;
+  source_url?: unknown;
   publishedAt?: unknown;
   source?: { name?: unknown };
   media_type?: unknown;
+  video_provider?: unknown;
   video_id?: unknown;
+  embed_url?: unknown;
   region_code?: unknown;
 };
 
@@ -124,33 +127,172 @@ function parseRfiMusicFeed(xml: string): NewsArticle[] {
   });
 }
 
-function getYouTubeThumbnail(videoId: string, thumbnails: any): string {
-  // Priorité: maxresdefault (HD 1280x720), puis high, medium, default
-  return `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`;
+function getYouTubeThumbnail(videoId: string, thumbnails: any, excludedUrl = ""): string {
+  const candidates = [
+    thumbnails.maxres?.url,
+    thumbnails.standard?.url,
+    thumbnails.high?.url,
+    thumbnails.medium?.url,
+    thumbnails.default?.url
+  ].map(validHttpUrl).filter((url): url is string => Boolean(url) && url !== excludedUrl);
+  return candidates[0] || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
 function parseYouTubeItems(items: any[], regionCode: string, language: string): NewsArticle[] {
-  return items.map(item => {
+  return items.flatMap(item => {
     const snippet = item.snippet || {};
     const thumbnails = snippet.thumbnails || {};
     const videoId = item.id?.videoId || "";
+    if (!youtubeVideoId(videoId)) return [];
     const hdThumbnail = getYouTubeThumbnail(videoId, thumbnails);
-    const fallbackThumbnail = thumbnails.high?.url || thumbnails.medium?.url || thumbnails.default?.url || "";
+    const fallbackThumbnail = getYouTubeThumbnail(videoId, thumbnails, hdThumbnail);
     const publishedAt = snippet.publishedAt || new Date().toISOString();
-    return {
+    return [{
       title: snippet.title || "Vidéo YouTube",
       description: snippet.description ? snippet.description.slice(0, 2000) : "",
       image: hdThumbnail,
       image_fallback: fallbackThumbnail,
       url: `https://www.youtube.com/watch?v=${videoId}`,
+      source_url: "https://www.youtube.com",
       publishedAt,
       source: { name: snippet.channelTitle || "YouTube" },
       media_type: "video",
+      video_provider: "youtube",
       video_id: videoId,
+      embed_url: `https://www.youtube-nocookie.com/embed/${videoId}`,
       region_code: regionCode,
       language
+    }];
+  });
+}
+
+async function fetchYouTubeJson(endpoint: string, parameters: URLSearchParams, apiKey: string) {
+  parameters.set("key", apiKey);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(`https://www.googleapis.com/youtube/v3/${endpoint}?${parameters}`, {
+      signal: controller.signal
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const reason = result?.error?.errors?.[0]?.reason;
+      throw new Error(`YouTube API returned HTTP ${response.status}${reason ? ` (${reason})` : ""}.`);
+    }
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function youtubeVideoId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{11}$/.test(value);
+}
+
+function parseYouTubeCount(value: unknown): number | null {
+  const count = typeof value === "string" ? Number(value) : value;
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
+async function searchYouTubeVideos(query: string, language: string, apiKey: string) {
+  const searchParameters = new URLSearchParams({
+    part: "snippet",
+    q: query,
+    type: "video",
+    videoEmbeddable: "true",
+    safeSearch: "strict",
+    order: "relevance",
+    maxResults: "8",
+    relevanceLanguage: language,
+    regionCode: language === "fr" ? "FR" : "US"
+  });
+  const searchResult = await fetchYouTubeJson("search", searchParameters, apiKey);
+  const videoIds = Array.isArray(searchResult.items)
+    ? searchResult.items
+      .map((item: any) => item?.id?.videoId)
+      .filter(youtubeVideoId)
+    : [];
+  if (!videoIds.length) return [];
+
+  const detailParameters = new URLSearchParams({
+    part: "snippet,statistics",
+    id: videoIds.join(",")
+  });
+  const detailResult = await fetchYouTubeJson("videos", detailParameters, apiKey);
+  const videosById = new Map<string, any>(
+    (Array.isArray(detailResult.items) ? detailResult.items : [])
+      .filter((item: any) => youtubeVideoId(item?.id))
+      .map((item: any) => [item.id, item])
+  );
+
+  return videoIds.flatMap(videoId => {
+    const video = videosById.get(videoId);
+    if (!video) return [];
+    const snippet = video.snippet || {};
+    const statistics = video.statistics || {};
+    const thumbnailUrl = getYouTubeThumbnail(videoId, snippet.thumbnails || {});
+    const thumbnailFallbackUrl = getYouTubeThumbnail(videoId, snippet.thumbnails || {}, thumbnailUrl);
+    return [{
+      id: videoId,
+      title: typeof snippet.title === "string" ? snippet.title : "Vidéo YouTube",
+      description: typeof snippet.description === "string" ? snippet.description.slice(0, 500) : "",
+      channelTitle: typeof snippet.channelTitle === "string" ? snippet.channelTitle : "YouTube",
+      publishedAt: typeof snippet.publishedAt === "string" ? snippet.publishedAt : "",
+      thumbnailUrl,
+      thumbnailFallbackUrl,
+      likeCount: parseYouTubeCount(statistics.likeCount),
+      commentCount: parseYouTubeCount(statistics.commentCount)
+    }];
+  });
+}
+
+async function fetchYouTubeComments(videoId: string, apiKey: string) {
+  const parameters = new URLSearchParams({
+    part: "snippet",
+    videoId,
+    order: "relevance",
+    maxResults: "10",
+    textFormat: "plainText"
+  });
+  let result;
+  try {
+    result = await fetchYouTubeJson("commentThreads", parameters, apiKey);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("(commentsDisabled)")) {
+      return { comments: [], commentsDisabled: true };
+    }
+    throw error;
+  }
+  const comments = Array.isArray(result.items)
+    ? result.items.flatMap((item: any) => {
+      const snippet = item?.snippet?.topLevelComment?.snippet;
+      if (!snippet || typeof snippet.textDisplay !== "string") return [];
+      return [{
+        author: typeof snippet.authorDisplayName === "string" ? snippet.authorDisplayName : "YouTube",
+        text: snippet.textDisplay.slice(0, 1000),
+        likeCount: parseYouTubeCount(snippet.likeCount),
+        publishedAt: typeof snippet.publishedAt === "string" ? snippet.publishedAt : ""
+      }];
+    })
+    : [];
+  return { comments, commentsDisabled: false };
+}
+
+async function fetchYouTubeStatistics(videoIds: string[], apiKey: string) {
+  const parameters = new URLSearchParams({
+    part: "statistics",
+    id: videoIds.join(",")
+  });
+  const result = await fetchYouTubeJson("videos", parameters, apiKey);
+  const statistics: Record<string, { likeCount: number | null; commentCount: number | null }> = {};
+  (Array.isArray(result.items) ? result.items : []).forEach((item: any) => {
+    if (!youtubeVideoId(item?.id)) return;
+    statistics[item.id] = {
+      likeCount: parseYouTubeCount(item.statistics?.likeCount),
+      commentCount: parseYouTubeCount(item.statistics?.commentCount)
     };
   });
+  return statistics;
 }
 
 Deno.serve(async request => {
@@ -182,6 +324,20 @@ Deno.serve(async request => {
   if (language !== "fr" && language !== "en") {
     return jsonResponse({ error: "Language must be fr or en." }, 400);
   }
+  const requestBody = parsedBody as Record<string, unknown>;
+  const searchQuery = typeof requestBody.query === "string" ? requestBody.query.trim() : "";
+  const commentsVideoId = typeof requestBody.commentVideoId === "string"
+    ? requestBody.commentVideoId
+    : "";
+  if (searchQuery.length > 120) {
+    return jsonResponse({ error: "Search queries must be 120 characters or fewer." }, 400);
+  }
+  if (commentsVideoId && !youtubeVideoId(commentsVideoId)) {
+    return jsonResponse({ error: "Invalid YouTube video ID." }, 400);
+  }
+  if (searchQuery && commentsVideoId) {
+    return jsonResponse({ error: "Choose either a search query or a video ID." }, 400);
+  }
 
   const userClient = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authorization } },
@@ -190,6 +346,20 @@ Deno.serve(async request => {
   const { data: userData, error: userError } = await userClient.auth.getUser();
   if (userError || !userData.user) {
     return jsonResponse({ error: "Your Munu session is invalid or expired." }, 401);
+  }
+
+  if (searchQuery || commentsVideoId) {
+    if (!youtubeApiKey) {
+      return jsonResponse({ error: "YouTube search is not configured in Supabase." }, 503);
+    }
+    try {
+      if (commentsVideoId) {
+        return jsonResponse(await fetchYouTubeComments(commentsVideoId, youtubeApiKey));
+      }
+      return jsonResponse({ videos: await searchYouTubeVideos(searchQuery, language, youtubeApiKey) });
+    } catch (error) {
+      return jsonResponse({ error: errorText(error) }, 502);
+    }
   }
 
   const { data: profile, error: profileError } = await userClient
@@ -208,6 +378,7 @@ Deno.serve(async request => {
     auth: { autoRefreshToken: false, persistSession: false }
   });
   const refreshErrors: Array<{ interest: string; message: string }> = [];
+  const refreshPendingInterests: string[] = [];
 
   async function refreshInterest(interest: string) {
     const { data: refreshToken, error: claimError } = await userClient.rpc("claim_news_refresh", {
@@ -218,7 +389,10 @@ Deno.serve(async request => {
       refreshErrors.push({ interest, message: claimError.message });
       return;
     }
-    if (!refreshToken) return;
+    if (!refreshToken) {
+      refreshPendingInterests.push(interest);
+      return;
+    }
 
     try {
       let sourceArticles: NewsArticle[] = [];
@@ -307,11 +481,16 @@ Deno.serve(async request => {
           image_url: validHttpUrl(article.image) || validHttpUrl(article.image_fallback),
           image_fallback: validHttpUrl(article.image_fallback),
           article_url: articleUrl,
+          source_url: validHttpUrl(article.source_url) || validHttpUrl(articleUrl ? new URL(articleUrl).origin : null),
           source_name: sourceName || "Source",
           published_at: publishedAt,
           expires_at: expiresAt,
-          media_type: article.media_type || "article",
+          media_type: article.media_type === "video" ? "video" : "article",
+          video_provider: article.video_provider === "youtube" || article.video_provider === "dailymotion"
+            ? article.video_provider
+            : null,
           video_id: article.video_id || null,
+          embed_url: validHttpUrl(article.embed_url),
           region_code: article.region_code || null
         }];
       });
@@ -358,9 +537,30 @@ Deno.serve(async request => {
   });
   if (feedError) return jsonResponse({ error: `Could not load news feed: ${feedError.message}` }, 500);
 
+  const youtubeVideoIds = Array.from(new Set(
+    (articles || [])
+      .filter((article: any) =>
+        (article.video_provider === "youtube" || String(article.source_name || "").toLowerCase().includes("youtube")) &&
+        youtubeVideoId(article.video_id)
+      )
+      .map((article: any) => article.video_id as string)
+  )).slice(0, 50);
+  let youtubeStats: Record<string, { likeCount: number | null; commentCount: number | null }> = {};
+  if (youtubeVideoIds.length && youtubeApiKey) {
+    try {
+      youtubeStats = await fetchYouTubeStatistics(youtubeVideoIds, youtubeApiKey);
+    } catch (error) {
+      refreshErrors.push({ interest: "YouTube", message: errorText(error) });
+    }
+  } else if (youtubeVideoIds.length) {
+    refreshErrors.push({ interest: "YouTube", message: "YOUTUBE_API_KEY is not configured in Supabase." });
+  }
+
   return jsonResponse({
     articles: articles || [],
+    youtubeStats,
     interests,
-    refreshErrors
+    refreshErrors,
+    refreshPendingInterests
   });
 });

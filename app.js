@@ -58,7 +58,10 @@ const state = {
   locationWatchId: null,
   activeChatChannel: null,
   notificationChannel: null,
-  newsRefreshTimer: null
+  newsRefreshTimer: null,
+  newsPendingRetries: 0,
+  youtubeSearchRequestId: 0,
+  youtubeCommentsCache: Object.create(null)
 };
 
 const englishText = {
@@ -143,11 +146,26 @@ const englishText = {
   "Actualités selon vos centres d’intérêt": "News based on your interests",
   "Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.": "Topics selected in your profile refresh automatically. Articles expire after 24 hours.",
   "Rechercher sur YouTube": "Search YouTube",
+  "Lancer la recherche": "Search",
   "Rechercher": "Search",
+  "Recherche YouTube en cours...": "Searching YouTube...",
+  "Aucun résultat trouvé.": "No results found.",
+  "Impossible de rechercher sur YouTube : ": "Could not search YouTube: ",
+  "Lire la vidéo de": "Play video by",
+  "J’aime sur YouTube": "YouTube likes",
+  "Commentaires YouTube": "YouTube comments",
+  "Afficher les commentaires YouTube": "Show YouTube comments",
+  "Masqués": "Hidden",
+  "Désactivés": "Disabled",
+  "Chargement des commentaires YouTube...": "Loading YouTube comments...",
+  "Aucun commentaire public disponible.": "No public comments available.",
+  "Les commentaires sont désactivés pour cette vidéo.": "Comments are disabled for this video.",
+  "Impossible de charger les commentaires YouTube : ": "Could not load YouTube comments: ",
   "Chargement des actualités...": "Loading news...",
   "Lire l’article": "Read article",
   "Publié": "Published",
   "Aucune actualité récente pour ces centres d’intérêt.": "No recent news for these interests.",
+  "Les rubriques s’actualisent. Réessayez dans quelques secondes.": "Sections are updating. Please try again in a few seconds.",
   "Aucun article n’est disponible pour le moment.": "No articles are available right now.",
   "Aucun centre d’intérêt enregistré sur votre profil.": "No interests saved to your profile.",
   "Certaines rubriques n’ont pas pu être actualisées : ": "Some topics could not be refreshed: ",
@@ -316,7 +334,7 @@ const englishText = {
   "Données et stockage :": "Data and storage:",
   "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
   "Actualités :": "News:",
-  "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews via Supabase pour rechercher ces articles; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs et les articles s’ouvrent sur leur source originale.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to news sources through Supabase (GNews, or RFI’s RSS feed for French-language music); account identifiers, messages and location are not included. Articles open at their original sources.",
+  "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews, RFI et YouTube via Supabase pour rechercher ces contenus. Les termes saisis dans la recherche YouTube sont également transmis à YouTube via Supabase; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to GNews, RFI and YouTube through Supabase to find content. Search terms entered in YouTube search are also sent to YouTube through Supabase; account identifiers, messages and location are not included in these requests. Images and excerpts are provided by publishers.",
   "Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.": "This information is a draft, not legal advice. Before launch, it must be reviewed and completed with the official publisher, hosting provider, retention periods and actual data processing activities.",
   "© 2026 Munu app. Tous droits réservés.": "© 2026 Munu app. All rights reserved.",
   "Choisissez un fond d’écran différent pour chaque conversation.": "Choose a different wallpaper for each chat.",
@@ -1102,6 +1120,10 @@ function renderDashboardView() {
   const view = document.querySelector("#view");
   if (state.dashboardView === "menu") {
     view.innerHTML = menuView();
+    view.querySelector("#youtube-search-form").onsubmit = event => {
+      event.preventDefault();
+      searchYouTubeVideos(view);
+    };
     loadNewsFeed(view);
   }
   if (state.dashboardView === "search") {
@@ -1156,10 +1178,11 @@ function renderDashboardView() {
 }
 
 function menuView() {
-  return `<form class="youtube-search-form" action="https://www.youtube.com/results" method="get" target="_blank" rel="noopener noreferrer">
-      <input type="search" name="search_query" placeholder="Rechercher sur YouTube" aria-label="Rechercher sur YouTube" required>
-      <button class="small-btn" type="submit">${icon("search", 18)}<span>Rechercher</span></button>
+  return `<form class="youtube-search-form" id="youtube-search-form">
+      <input type="search" name="query" maxlength="120" placeholder="Rechercher sur YouTube" aria-label="Rechercher sur YouTube" required>
+      <button class="small-btn" type="submit">${icon("search", 18)}<span>Lancer la recherche</span></button>
     </form>
+    <section class="youtube-search-results" id="youtube-search-results" aria-live="polite" hidden></section>
     <div class="view-title"><h2>Actualités</h2></div>
     <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
     <div class="news-feed" id="news-feed" aria-live="polite">
@@ -1198,11 +1221,25 @@ async function loadNewsFeed(view) {
       ...article,
       like_count: Number(interactionsById.get(article.id)?.like_count || 0),
       comment_count: Number(interactionsById.get(article.id)?.comment_count || 0),
-      liked_by_me: Boolean(interactionsById.get(article.id)?.liked_by_me)
+      liked_by_me: Boolean(interactionsById.get(article.id)?.liked_by_me),
+      youtubeStats: data.youtubeStats && article.video_id
+        ? data.youtubeStats[article.video_id] || null
+        : null
     }));
     const refreshErrors = Array.isArray(data.refreshErrors) ? data.refreshErrors : [];
+    const refreshPendingInterests = Array.isArray(data.refreshPendingInterests) ? data.refreshPendingInterests : [];
     const warning = renderNewsRefreshErrors(refreshErrors);
     if (!articles.length) {
+      if (refreshPendingInterests.length && state.newsPendingRetries < 6) {
+        state.newsPendingRetries += 1;
+        feed.innerHTML = `${warning}<p class="scan-empty-copy">${escapeHTML(translateText("Les rubriques s’actualisent. Réessayez dans quelques secondes."))}</p>`;
+        state.newsRefreshTimer = window.setTimeout(() => {
+          state.newsRefreshTimer = null;
+          if (state.dashboardView === "menu" && view.isConnected) loadNewsFeed(view);
+        }, 10000);
+        return;
+      }
+      state.newsPendingRetries = 0;
       if (warning) {
         feed.innerHTML = `${warning}<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + translateText("Aucun article n’est disponible pour le moment."))}</p>`;
       } else {
@@ -1214,14 +1251,10 @@ async function loadNewsFeed(view) {
       return;
     }
 
+    state.newsPendingRetries = 0;
     feed.innerHTML = `${warning}${renderNewsSections(articlesWithInteractions)}`;
     bindNewsPostActions(feed);
-    feed.querySelectorAll(".news-image").forEach(image => {
-      image.onerror = () => {
-        image.hidden = true;
-        if (image.nextElementSibling) image.nextElementSibling.hidden = false;
-      };
-    });
+    bindYouTubeMedia(feed);
     feed.querySelectorAll(".news-source-avatar-image").forEach(image => {
       image.onerror = () => {
         image.hidden = true;
@@ -1279,15 +1312,20 @@ function renderNewsSections(articles) {
 
 function renderNewsArticle(article) {
   const isVideo = article.media_type === "video" && article.video_id;
-  const isYouTube = isVideo && article.video_provider === "youtube";
+  const isYouTube = isVideo && (
+    article.video_provider === "youtube" ||
+    /(?:youtube\.com|youtu\.be)/i.test(String(article.article_url || "")) ||
+    String(article.source_name || "").toLowerCase().includes("youtube")
+  );
   const mediaMarkup = isVideo
     ? (isYouTube
-        ? `<div class="news-video-wrap">
-             <iframe class="news-iframe" src="https://www.youtube-nocookie.com/embed/${escapeHTML(article.video_id)}?autoplay=0&mute=1&controls=1&rel=0" title="${escapeHTML(article.title || "Vidéo")}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-           </div>`
-        : `<div class="news-video-wrap">
-             <iframe class="news-iframe" src="${escapeHTML(article.embed_url || article.article_url)}" title="${escapeHTML(article.title || "Vidéo")}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-           </div>`)
+        ? youtubeVideoPosterMarkup(
+          article.video_id,
+          article.image_url || `https://i.ytimg.com/vi/${article.video_id}/hqdefault.jpg`,
+          article.title || "Vidéo",
+          article.image_fallback || ""
+        )
+        : `<iframe class="news-iframe" src="${escapeHTML(article.embed_url || article.article_url)}" title="${escapeHTML(article.title || "Vidéo")}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`)
     : article.image_url
       ? `<img class="news-image" src="${escapeHTML(article.image_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
          <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>`
@@ -1299,6 +1337,7 @@ function renderNewsArticle(article) {
   const articleId = escapeHTML(article.id);
   const sourceIconUrl = `${new URL(article.article_url).origin}/favicon.ico`;
   const sourceInitial = escapeHTML((article.source_name || "GNews").slice(0, 1).toUpperCase());
+  const youtubeStats = isYouTube ? renderYouTubePublicStats(article.video_id, article.youtubeStats) : "";
   return `<article class="news-post">
     <header class="news-post-header">
       <span class="news-post-avatar" aria-hidden="true">
@@ -1310,15 +1349,18 @@ function renderNewsArticle(article) {
         <span>${escapeHTML(article.source_name || "GNews")}</span>
       </div>
     </header>
-    <a class="news-card" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">
-      <div class="news-image-wrap">${mediaMarkup}</div>
+    <div class="news-card">
+      <div class="${isVideo ? "news-video-wrap" : "news-image-wrap"}">${mediaMarkup}</div>
       <div class="news-copy">
         <h4>${escapeHTML(article.title)}</h4>
         ${article.description ? `<p>${escapeHTML(article.description)}</p>` : ""}
-        <span class="news-read-link">${isVideo ? "Voir la vidéo" : "Lire l’article"}${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</span>
+        <a class="news-read-link" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">
+          ${isVideo ? "Voir la vidéo" : "Lire l’article"}${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}
+        </a>
       </div>
-    </a>
+    </div>
     <div class="news-post-content">
+      ${youtubeStats}
       <div class="news-post-actions">
         <button class="news-like-btn ${article.liked_by_me ? "is-liked" : ""}" type="button"
           data-article-id="${articleId}" data-count="${article.like_count}" data-liked="${article.liked_by_me}"
@@ -1338,6 +1380,110 @@ function renderNewsArticle(article) {
   </article>`;
 }
 
+function youtubeVideoPosterMarkup(videoId, thumbnailUrl, title, fallbackThumbnailUrl = "") {
+  const safeTitle = escapeHTML(title);
+  return `<button class="news-video-poster" type="button" data-youtube-id="${escapeHTML(videoId)}"
+      data-video-title="${safeTitle}" aria-label="${escapeHTML(translateText("Lire la vidéo de"))} ${safeTitle}">
+    <img class="news-image" src="${escapeHTML(thumbnailUrl)}" data-fallback-src="${escapeHTML(fallbackThumbnailUrl)}" alt="${safeTitle}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+    <span class="news-video-play" aria-hidden="true">▶</span>
+  </button>
+  <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>`;
+}
+
+function formatYouTubeCount(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? new Intl.NumberFormat(state.language === "en" ? "en-US" : "fr-FR").format(value)
+    : "—";
+}
+
+function renderYouTubePublicStats(videoId, stats) {
+  const likes = stats
+    ? stats.likeCount === null ? translateText("Masqués") : formatYouTubeCount(stats.likeCount)
+    : "—";
+  const comments = stats
+    ? stats.commentCount === null ? translateText("Désactivés") : formatYouTubeCount(stats.commentCount)
+    : "—";
+  return `<div class="youtube-public-stats">
+      <span><span class="youtube-public-like" aria-hidden="true">♥</span> ${escapeHTML(likes)} ${escapeHTML(translateText("J’aime sur YouTube"))}</span>
+      <button class="youtube-comments-toggle" type="button" data-video-id="${escapeHTML(videoId)}" aria-expanded="false">
+        ◯ ${escapeHTML(comments)} ${escapeHTML(translateText("Commentaires YouTube"))}
+      </button>
+    </div>
+    <section class="youtube-comments" hidden></section>`;
+}
+
+function renderYouTubeSearchResult(video) {
+  const publishedAt = Date.parse(video.publishedAt);
+  const publishedDate = Number.isFinite(publishedAt)
+    ? new Date(publishedAt).toLocaleDateString(state.language === "en" ? "en-US" : "fr-FR")
+    : "";
+  const stats = renderYouTubePublicStats(video.id, video);
+  return `<article class="youtube-result">
+      <div class="news-video-wrap">${youtubeVideoPosterMarkup(video.id, video.thumbnailUrl, video.title, video.thumbnailFallbackUrl)}</div>
+      <div class="youtube-result-copy">
+        <h3>${escapeHTML(video.title)}</h3>
+        <p class="youtube-result-channel">${escapeHTML(video.channelTitle)}${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</p>
+        ${video.description ? `<p class="youtube-result-description">${escapeHTML(video.description)}</p>` : ""}
+        ${stats}
+      </div>
+    </article>`;
+}
+
+async function edgeFunctionErrorMessage(error) {
+  const response = error && error.context;
+  if (response && typeof response.clone === "function") {
+    const bodyText = await response.clone().text();
+    if (bodyText) {
+      try {
+        const body = JSON.parse(bodyText);
+        if (body && typeof body.error === "string") return body.error;
+      } catch (parseError) {
+        if (!(parseError instanceof SyntaxError)) throw parseError;
+      }
+    }
+    if (response.status) return `${error.message || "Erreur inconnue"} (HTTP ${response.status})`;
+  }
+  return error && typeof error.message === "string" ? error.message : String(error);
+}
+
+async function searchYouTubeVideos(view) {
+  const form = view.querySelector("#youtube-search-form");
+  const input = form.querySelector('input[name="query"]');
+  const results = view.querySelector("#youtube-search-results");
+  const submit = form.querySelector('button[type="submit"]');
+  const query = input.value.trim();
+  if (!query) return;
+
+  const requestId = ++state.youtubeSearchRequestId;
+  results.hidden = false;
+  results.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Recherche YouTube en cours..."))}</p>`;
+  submit.disabled = true;
+  try {
+    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+    const { data, error } = await supabaseClient.functions.invoke("news-feed", {
+      body: { language: state.language, query }
+    });
+    if (error) throw error;
+    if (!data || !Array.isArray(data.videos)) {
+      throw new Error("Le service YouTube a renvoyé une réponse invalide.");
+    }
+    if (requestId !== state.youtubeSearchRequestId || !results.isConnected) return;
+    results.innerHTML = data.videos.length
+      ? data.videos.map(renderYouTubeSearchResult).join("")
+      : `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun résultat trouvé."))}</p>`;
+    bindYouTubeMedia(results);
+    bindYouTubeComments(results);
+    translateDom(results);
+  } catch (error) {
+    if (requestId === state.youtubeSearchRequestId && results.isConnected) {
+      const message = await edgeFunctionErrorMessage(error);
+      results.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de rechercher sur YouTube : ") + message)}</p>`;
+    }
+  } finally {
+    if (requestId === state.youtubeSearchRequestId && submit.isConnected) submit.disabled = false;
+  }
+}
+
 function bindNewsPostActions(feed) {
   feed.querySelectorAll(".news-like-btn").forEach(button => {
     button.onclick = () => toggleNewsLike(button);
@@ -1345,6 +1491,92 @@ function bindNewsPostActions(feed) {
   feed.querySelectorAll(".news-comments-toggle").forEach(button => {
     button.onclick = () => toggleNewsComments(button);
   });
+  bindYouTubeComments(feed);
+}
+
+function bindYouTubeMedia(root) {
+  root.querySelectorAll(".news-image").forEach(image => {
+    image.onerror = () => {
+      const fallbackUrl = image.dataset.fallbackSrc;
+      if (fallbackUrl && !image.dataset.fallbackTried && fallbackUrl !== image.src) {
+        image.dataset.fallbackTried = "true";
+        image.src = fallbackUrl;
+        return;
+      }
+      const poster = image.closest(".news-video-poster");
+      const fallback = poster ? poster.nextElementSibling : image.nextElementSibling;
+      if (poster) poster.hidden = true;
+      else image.hidden = true;
+      if (fallback) fallback.hidden = false;
+    };
+  });
+  root.querySelectorAll(".news-video-poster").forEach(button => {
+    button.onclick = () => {
+      const videoId = button.dataset.youtubeId;
+      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || "")) return;
+      const player = document.createElement("iframe");
+      player.className = "news-iframe";
+      player.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&controls=1&rel=0`;
+      player.title = button.dataset.videoTitle || "Vidéo YouTube";
+      player.loading = "lazy";
+      player.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+      player.allowFullscreen = true;
+      button.replaceWith(player);
+    };
+  });
+}
+
+function bindYouTubeComments(root) {
+  root.querySelectorAll(".youtube-comments-toggle").forEach(button => {
+    button.onclick = () => toggleYouTubeComments(button);
+  });
+}
+
+async function toggleYouTubeComments(button) {
+  const panel = button.closest("article").querySelector(".youtube-comments");
+  const isOpen = !panel.hidden;
+  panel.hidden = isOpen;
+  button.setAttribute("aria-expanded", String(!isOpen));
+  if (!isOpen && panel.dataset.loaded !== "true") {
+    await loadYouTubeComments(button.dataset.videoId, panel);
+  }
+}
+
+async function loadYouTubeComments(videoId, panel) {
+  panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des commentaires YouTube..."))}</p>`;
+  try {
+    const cacheKey = `${state.language}:${videoId}`;
+    let data = state.youtubeCommentsCache[cacheKey];
+    if (!data) {
+      const { data: response, error } = await supabaseClient.functions.invoke("news-feed", {
+        body: { language: state.language, commentVideoId: videoId }
+      });
+      if (error) throw error;
+      if (!response || !Array.isArray(response.comments)) {
+        throw new Error("Le service YouTube a renvoyé une réponse invalide.");
+      }
+      data = response;
+      state.youtubeCommentsCache[cacheKey] = data;
+    }
+    if (!panel.isConnected) return;
+    if (data.commentsDisabled) {
+      panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Les commentaires sont désactivés pour cette vidéo."))}</p>`;
+    } else if (!data.comments.length) {
+      panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun commentaire public disponible."))}</p>`;
+    } else {
+      panel.innerHTML = data.comments.map(comment => `
+        <div class="youtube-comment">
+          <strong>${escapeHTML(comment.author)}</strong>
+          <p>${escapeHTML(comment.text)}</p>
+        </div>`).join("");
+    }
+    panel.dataset.loaded = "true";
+    translateDom(panel);
+  } catch (error) {
+    if (!panel.isConnected) return;
+    const message = await edgeFunctionErrorMessage(error);
+    panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires YouTube : ") + message)}</p>`;
+  }
 }
 
 async function toggleNewsLike(button) {

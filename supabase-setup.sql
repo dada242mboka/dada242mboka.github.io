@@ -1202,20 +1202,26 @@ create table if not exists public.news_articles (
   title text not null check (char_length(title) between 1 and 500),
   description text not null default '' check (char_length(description) <= 2000),
   image_url text check (image_url is null or image_url ~* '^https?://'),
+  source_url text check (source_url is null or source_url ~* '^https?://'),
   article_url text not null check (article_url ~* '^https?://'),
   source_name text not null check (char_length(source_name) between 1 and 150),
   published_at timestamptz not null,
   expires_at timestamptz not null,
   media_type text not null default 'article' check (media_type in ('article', 'video')),
+  video_provider text check (video_provider is null or video_provider in ('youtube', 'dailymotion')),
   video_id text,
+  embed_url text check (embed_url is null or embed_url ~* '^https://'),
   region_code text,
   image_fallback text check (image_fallback is null or image_fallback ~* '^https?://'),
   unique (interest, language, article_url)
 );
 
 alter table public.news_articles
+  add column if not exists source_url text,
   add column if not exists media_type text not null default 'article' check (media_type in ('article', 'video')),
+  add column if not exists video_provider text,
   add column if not exists video_id text,
+  add column if not exists embed_url text,
   add column if not exists region_code text,
   add column if not exists image_fallback text check (image_fallback is null or image_fallback ~* '^https?://');
 
@@ -1321,11 +1327,14 @@ returns table (
   image_url text,
   image_fallback text,
   article_url text,
+  source_url text,
   source_name text,
   published_at timestamptz,
   expires_at timestamptz,
   media_type text,
+  video_provider text,
   video_id text,
+  embed_url text,
   region_code text
 )
 language plpgsql
@@ -1351,11 +1360,14 @@ begin
       n.image_url,
       n.image_fallback,
       n.article_url,
+      n.source_url,
       n.source_name,
       n.published_at,
       n.expires_at,
       n.media_type,
+      n.video_provider,
       n.video_id,
+      n.embed_url,
       n.region_code
     from public.profiles p
     cross join lateral unnest(p.interests) with ordinality as i(interest, interest_order)
@@ -1478,7 +1490,7 @@ begin
   where interest = p_interest
     and language = p_language
     and (refreshing_until is null or refreshing_until <= now())
-    and (last_refreshed_at is null or last_refreshed_at <= now() - interval '24 hours')
+    and (last_refreshed_at is null or last_refreshed_at <= now() - interval '23 hours')
   returning refresh_token into v_claimed_token;
 
   return v_claimed_token;

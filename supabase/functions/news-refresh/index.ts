@@ -324,8 +324,12 @@ async function fetchYouTube(
     const snippet = item.snippet;
     const id = item.id.videoId;
     const thumbnails = isRecord(snippet.thumbnails) ? snippet.thumbnails : {};
-    const medium = isRecord(thumbnails.medium) ? thumbnails.medium : {};
-    const fallbackThumbnail = isRecord(thumbnails.default) ? thumbnails.default : {};
+    const thumbnailUrl = ["maxres", "standard", "high", "medium", "default"]
+      .map(size => {
+        const thumbnail = isRecord(thumbnails[size]) ? thumbnails[size] : {};
+        return validHttpUrl(thumbnail.url);
+      })
+      .find((url): url is string => Boolean(url)) || null;
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id) || typeof snippet.title !== "string") {
       return [];
     }
@@ -334,7 +338,7 @@ async function fetchYouTube(
       language,
       title: snippet.title.trim().slice(0, 500),
       description: typeof snippet.description === "string" ? snippet.description.slice(0, 2000) : "",
-      image_url: validHttpUrl(medium.url || fallbackThumbnail.url),
+      image_url: thumbnailUrl,
       article_url: `https://www.youtube.com/watch?v=${id}`,
       source_url: "https://www.youtube.com",
       source_name: "YouTube",
