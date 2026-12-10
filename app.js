@@ -22,6 +22,7 @@ const state = {
   authError: "",
   dashboardView: "menu",
   viewedProfile: null,
+  viewedProfileReturnView: null,
   profileReturnConversation: null,
   viewedProfilePosts: [],
   viewedProfilePostsLoading: false,
@@ -141,6 +142,8 @@ const englishText = {
   "Actualités": "News",
   "Actualités selon vos centres d’intérêt": "News based on your interests",
   "Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.": "Topics selected in your profile refresh automatically. Articles expire after 24 hours.",
+  "Rechercher sur YouTube": "Search YouTube",
+  "Rechercher": "Search",
   "Chargement des actualités...": "Loading news...",
   "Lire l’article": "Read article",
   "Publié": "Published",
@@ -246,6 +249,13 @@ const englishText = {
   "Photo de profil": "Profile photo",
   "Publications du profil": "Profile posts",
   "Vos amis": "Your friends",
+  "Mes amis": "My friends",
+  "Voir mes amis": "View my friends",
+  "Retour au profil": "Back to profile",
+  "Chargement de vos amis...": "Loading your friends...",
+  "Aucun ami pour le moment.": "No friends yet.",
+  "Impossible de charger vos amis : ": "Could not load your friends: ",
+  "Membre": "Member",
   "Il y a 2 h": "2 hours ago",
   "Il y a 5 h": "5 hours ago",
   "Votre profil": "Your profile",
@@ -1115,6 +1125,14 @@ function renderDashboardView() {
       });
     }
   }
+  if (state.dashboardView === "friends") {
+    view.innerHTML = friendsListView();
+    view.querySelector("#friends-back").onclick = () => {
+      state.dashboardView = "profile";
+      renderDashboardView();
+    };
+    loadFriendsList(view);
+  }
   if (state.dashboardView === "notifications") {
     view.innerHTML = notificationsView();
     loadFriendRequests();
@@ -1131,13 +1149,18 @@ function renderDashboardView() {
     loadProfileReels(view);
   }
   document.querySelectorAll(".nav-item").forEach(button => {
-    button.classList.toggle("active", button.dataset.view === state.dashboardView);
+    const activeView = state.dashboardView === "friends" ? "profile" : state.dashboardView;
+    button.classList.toggle("active", button.dataset.view === activeView);
   });
   translateDom(view);
 }
 
 function menuView() {
-  return `<div class="view-title"><h2>Actualités</h2></div>
+  return `<form class="youtube-search-form" action="https://www.youtube.com/results" method="get" target="_blank" rel="noopener noreferrer">
+      <input type="search" name="search_query" placeholder="Rechercher sur YouTube" aria-label="Rechercher sur YouTube" required>
+      <button class="small-btn" type="submit">${icon("search", 18)}<span>Rechercher</span></button>
+    </form>
+    <div class="view-title"><h2>Actualités</h2></div>
     <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
     <div class="news-feed" id="news-feed" aria-live="polite">
       <p class="scan-empty-copy">Chargement des actualités...</p>
@@ -1459,6 +1482,7 @@ function searchView() {
 
 function clearViewedProfile() {
   state.viewedProfile = null;
+  state.viewedProfileReturnView = null;
   state.viewedProfilePosts = [];
   state.viewedProfilePostsLoading = false;
   state.viewedProfilePostsError = "";
@@ -1470,7 +1494,9 @@ function clearViewedProfile() {
 }
 
 function openFriendProfile(person) {
+  const returnView = state.dashboardView;
   clearViewedProfile();
+  state.viewedProfileReturnView = returnView;
   state.viewedProfile = person;
   state.dashboardView = "search";
   renderDashboardView();
@@ -1519,9 +1545,11 @@ function friendProfileView(person) {
 
 function bindFriendProfileActions(view, person) {
   view.querySelector("#friend-profile-back").onclick = () => {
+    const returnView = state.viewedProfileReturnView || "search";
     const returnConversation = state.profileReturnConversation;
     state.profileReturnConversation = null;
     clearViewedProfile();
+    state.dashboardView = returnView;
     renderDashboardView();
     if (returnConversation) openConversation(returnConversation.person, returnConversation.conversationId);
   };
@@ -2343,7 +2371,9 @@ function profileView() {
       <div class="profile-summary">
         <div class="profile-avatar-wrap"><img src="${escapeHTML(profilePhoto())}" alt="Photo de ${name}"></div>
         <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
-        <div class="profile-stat"><strong>${state.friendCount}</strong><span>amis</span></div>
+        <button class="profile-stat profile-friends-stat" id="profile-friends" type="button" aria-label="Voir mes amis">
+          <strong>${state.friendCount}</strong><span>amis</span>
+        </button>
       </div>
       <div class="profile-bio">
         <strong>${name}, ${state.birth ? getAge(state.birth) : 26} ans</strong>
@@ -2367,7 +2397,74 @@ function profileView() {
     </section>`;
 }
 
+function friendsListView() {
+  return `<div class="view-title friend-list-header">
+      <button class="friend-profile-back" id="friends-back" type="button" aria-label="Retour au profil">‹</button>
+      <h2>Mes amis</h2>
+      <span>${state.friendCount}</span>
+    </div>
+    <div class="friends-list" id="friends-list" aria-live="polite">
+      <p class="scan-empty-copy">Chargement de vos amis...</p>
+    </div>`;
+}
+
+async function loadFriendsList(view) {
+  const container = view.querySelector("#friends-list");
+  if (!container) return;
+  if (!supabaseClient || !state.user) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger vos amis : ") + "Vous devez être connecté à Munu.")}</p>`;
+    return;
+  }
+
+  try {
+    const { data, error } = await supabaseClient.rpc("list_my_friends");
+    if (error) throw error;
+    const friends = await Promise.all((data || []).map(async friend => {
+      const name = friend.display_name || translateText("Membre");
+      return {
+        ...friend,
+        name,
+        avatarUrl: await resolveAvatarUrl(friend.avatar_url) || avatar(name)
+      };
+    }));
+    if (!container.isConnected) return;
+    if (!friends.length) {
+      container.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun ami pour le moment."))}</p>`;
+      return;
+    }
+
+    container.innerHTML = friends.map(friend => `
+      <button class="friend-list-item" type="button" data-friend-user-id="${escapeHTML(friend.user_id)}"
+        aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(friend.name)}">
+        <img src="${escapeHTML(friend.avatarUrl)}" alt="">
+        <strong>${escapeHTML(friend.name)}</strong>
+        <span aria-hidden="true">›</span>
+      </button>`).join("");
+    container.querySelectorAll(".friend-list-item").forEach(button => {
+      button.onclick = () => {
+        const friend = friends.find(item => String(item.user_id) === button.dataset.friendUserId);
+        if (!friend) return;
+        openFriendProfile({
+          id: friend.user_id,
+          name: friend.name,
+          avatarUrl: friend.avatarUrl,
+          seed: friend.name,
+          friendshipStatus: "friends",
+          interests: []
+        });
+      };
+    });
+  } catch (error) {
+    if (!container.isConnected) return;
+    container.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger vos amis : ") + error.message)}</p>`;
+  }
+}
+
 function bindProfileActions(view) {
+  view.querySelector("#profile-friends").onclick = () => {
+    state.dashboardView = "friends";
+    renderDashboardView();
+  };
   view.querySelector("#edit-profile").onclick = openProfileEditor;
   view.querySelector("#profile-settings").onclick = openProfileSettings;
   view.querySelector("#open-profile-settings").onclick = openProfileSettings;

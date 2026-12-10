@@ -564,6 +564,43 @@ as $$
     and (f.requester_id = (select auth.uid()) or f.addressee_id = (select auth.uid()));
 $$;
 
+create or replace function public.list_my_friends()
+returns table (
+  user_id uuid,
+  display_name text,
+  avatar_url text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    p.id,
+    case
+      when public.can_view_profile_avatar(p.id::text) then p.display_name
+      else 'Membre'
+    end,
+    case
+      when public.can_view_profile_avatar(p.id::text) then p.avatar_url
+      else null
+    end
+  from public.friendships f
+  join public.profiles p
+    on p.id = case
+      when f.requester_id = (select auth.uid()) then f.addressee_id
+      else f.requester_id
+    end
+  where f.status = 'accepted'
+    and (f.requester_id = (select auth.uid()) or f.addressee_id = (select auth.uid()))
+  order by lower(
+    case
+      when public.can_view_profile_avatar(p.id::text) then p.display_name
+      else 'Membre'
+    end
+  ), p.id;
+$$;
+
 revoke all on function public.is_conversation_member(uuid, uuid) from public, anon;
 revoke all on function public.validate_profile_age() from public, anon;
 revoke all on function public.set_my_location(double precision, double precision) from public, anon;
@@ -575,6 +612,7 @@ revoke all on function public.get_or_create_conversation(uuid) from public, anon
 revoke all on function public.list_my_conversations() from public, anon;
 revoke all on function public.list_my_friend_requests() from public, anon;
 revoke all on function public.get_my_friend_count() from public, anon;
+revoke all on function public.list_my_friends() from public, anon;
 revoke all on function public.can_view_profile_avatar(text) from public, anon;
 revoke all on function public.get_visible_profile(uuid) from public, anon;
 
@@ -588,6 +626,7 @@ grant execute on function public.get_or_create_conversation(uuid) to authenticat
 grant execute on function public.list_my_conversations() to authenticated;
 grant execute on function public.list_my_friend_requests() to authenticated;
 grant execute on function public.get_my_friend_count() to authenticated;
+grant execute on function public.list_my_friends() to authenticated;
 grant execute on function public.can_view_profile_avatar(text) to authenticated;
 grant execute on function public.get_visible_profile(uuid) to authenticated;
 
