@@ -1,0 +1,3329 @@
+const app = document.querySelector("#app");
+const supabaseClient = window.munuSupabase || null;
+let mediaExpiryToastTimer = null;
+let mediaExpiryToast = null;
+
+const savedLanguage = localStorage.getItem("munu-language");
+const languagePromptPending = savedLanguage !== "fr" && savedLanguage !== "en";
+
+const state = {
+  language: savedLanguage === "en" ? "en" : "fr",
+  languagePromptPending,
+  step: 0,
+  gender: "",
+  birth: "",
+  visibility: "Tous",
+  interests: [],
+  auth: "Téléphone",
+  phone: "",
+  email: "",
+  user: null,
+  isLogin: false,
+  authError: "",
+  dashboardView: "menu",
+  viewedProfile: null,
+  profileReturnConversation: null,
+  viewedProfilePosts: [],
+  viewedProfilePostsLoading: false,
+  viewedProfilePostsError: "",
+  viewedProfileReels: [],
+  viewedProfileReelsLoading: false,
+  viewedProfileReelsError: "",
+  viewedProfileTab: "posts",
+  viewedProfileRequestId: null,
+  profileName: "Lina",
+  profileBio: "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿",
+  profileSeed: "Lina",
+  profilePhotoType: "avatar",
+  profileImageData: "",
+  profileAvatarPath: "",
+  profileVisibility: "everyone",
+  profileTab: "posts",
+  profilePosts: [],
+  profilePostsLoading: false,
+  profilePostsError: "",
+  profileReels: [],
+  profileReelsLoading: false,
+  profileReelsError: "",
+  friendCount: 0,
+  autoScan: localStorage.getItem("munu-auto-scan") !== "false",
+  allowMessages: true,
+  theme: "light",
+  conversationWallpapers: Object.create(null),
+  location: null,
+  locationStatus: "idle",
+  locationError: "",
+  nearbyProfiles: [],
+  locationWatchId: null,
+  activeChatChannel: null,
+  notificationChannel: null,
+  newsRefreshTimer: null
+};
+
+const englishText = {
+  "Munu - Rencontre proche de chez toi": "Munu - Meet people nearby",
+  "● À moins de 2 km": "● Within 2 km",
+  "Rencontrez près de chez vous.": "Meet people nearby.",
+  "Découvrez les personnes, les idées et les moments qui vous entourent.": "Discover the people, ideas and moments around you.",
+  "Créer mon profil": "Create my profile",
+  "J'ai déjà un compte": "I already have an account",
+  "Retour": "Back",
+  "Parlez-nous de vous": "Tell us about yourself",
+  "Quelques informations pour personnaliser votre expérience.": "A few details to personalize your experience.",
+  "Prénom": "First name",
+  "Genre": "Gender",
+  "Femme": "Woman",
+  "Homme": "Man",
+  "Autre": "Other",
+  "Date de naissance": "Date of birth",
+  "Votre prénom": "Your first name",
+  "Qui peut voir votre profil ?": "Who can see your profile?",
+  "Moins de 18 ans": "Under 18 only",
+  "- 18 ans": "Under 18 only",
+  "Tous": "Everyone",
+  "Tout le monde": "Everyone",
+  "Continuer": "Continue",
+  "Complétez votre prénom, genre et date de naissance.": "Please enter your first name, gender and date of birth.",
+  "Vous devez avoir au moins 15 ans pour rejoindre Munu.": "You must be at least 15 to join Munu.",
+  "Vos centres d'intérêt": "Your interests",
+  "Choisissez au moins 3 thèmes qui vous ressemblent.": "Choose at least 3 interests that represent you.",
+  "Musique": "Music",
+  "Voyage": "Travel",
+  "Cuisine": "Cooking",
+  "Sport": "Sports",
+  "Cinéma": "Movies",
+  "Nature": "Nature",
+  "Lecture": "Reading",
+  "Art": "Art",
+  "Jeux": "Gaming",
+  "Mode": "Fashion",
+  "Confirmer mes choix": "Confirm my choices",
+  "Sélectionnez au moins 3 centres d'intérêt.": "Choose at least 3 interests.",
+  "Créer mon compte Munu": "Create your Munu account",
+  "Connectez-vous à Munu": "Sign in to Munu",
+  "Aucun code ne sera envoyé. Utilisez un e-mail ou numéro vous appartenant et un mot de passe pour retrouver votre compte sur un autre appareil. Le contact ne sera pas vérifié.": "No code will be sent. Use an email address or phone number that belongs to you and a password to access your account on another device. The contact will not be verified.",
+  "Numéro et mot de passe": "Phone number and password",
+  "Adresse e-mail et mot de passe": "Email address and password",
+  "Créer un mot de passe": "Create a password",
+  "Mot de passe": "Password",
+  "Confirmez le mot de passe": "Confirm your password",
+  "Au moins 8 caractères": "At least 8 characters",
+  "Le mot de passe doit contenir au moins 8 caractères.": "Your password must be at least 8 characters long.",
+  "Les mots de passe ne correspondent pas.": "The passwords do not match.",
+  "Créer mon compte": "Create account",
+  "Se connecter": "Sign in",
+  "Création du compte...": "Creating account...",
+  "Connexion en cours...": "Signing in...",
+  "Désactivez « Confirm email » dans Authentication > Providers pour créer un compte sans e-mail de confirmation.": "Disable “Confirm email” in Authentication > Providers to create an account without an email confirmation.",
+  "Désactivez « Confirm phone » dans Authentication > Providers pour créer un compte sans SMS de confirmation.": "Disable “Confirm phone” in Authentication > Providers to create an account without SMS confirmation.",
+  "Aucune session de connexion n’a été créée.": "No sign-in session was created.",
+  "Impossible d’enregistrer votre profil : ": "Could not save your profile: ",
+  "Impossible d’enregistrer ce réglage : ": "Could not save this setting: ",
+  "Impossible d’envoyer la demande : ": "Could not send request: ",
+  "Impossible de traiter cette demande : ": "Could not process this request: ",
+  "Impossible d’actualiser le nombre d’amis : ": "Could not refresh the friend count: ",
+  "Impossible d’ouvrir cette discussion : ": "Could not open this chat: ",
+  "Impossible de charger le profil : ": "Could not load profile: ",
+  "Message non envoyé : ": "Message not sent: ",
+  "Impossible d’effacer votre position : ": "Could not clear your location: ",
+  "Impossible de fermer la session : ": "Could not sign out: ",
+  "Impossible de vérifier la session : ": "Could not check the session: ",
+  "Impossible de charger votre profil : ": "Could not load your profile: ",
+  "Téléphone": "Phone",
+  "Email": "Email",
+  "Adresse e-mail": "Email address",
+  "Numéro de téléphone": "Phone number",
+  "Bienvenue chez vous": "Welcome to your neighborhood",
+  "Votre quartier vous attend.": "Your neighborhood is waiting.",
+  "Créer un avatar": "Create an avatar",
+  "Ajouter une photo de profil": "Add a profile photo",
+  "Passer pour plus tard": "Skip for now",
+  "Actualités": "News",
+  "Actualités selon vos centres d’intérêt": "News based on your interests",
+  "Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.": "Topics selected in your profile refresh automatically. Articles expire after 24 hours.",
+  "Chargement des actualités...": "Loading news...",
+  "Lire l’article": "Read article",
+  "Publié": "Published",
+  "Aucune actualité récente pour ces centres d’intérêt.": "No recent news for these interests.",
+  "Aucun article n’est disponible pour le moment.": "No articles are available right now.",
+  "Aucun centre d’intérêt enregistré sur votre profil.": "No interests saved to your profile.",
+  "Certaines rubriques n’ont pas pu être actualisées : ": "Some topics could not be refreshed: ",
+  "Impossible de charger les actualités : ": "Could not load news: ",
+  "La fonction Supabase news-feed n’est pas déployée.": "The Supabase news-feed function is not deployed.",
+  "Image indisponible": "Image unavailable",
+  "Personnaliser": "Customize",
+  "Autour": "Nearby",
+  "Autour de vous": "People nearby",
+  "Rayon 2 km": "2 km radius",
+  "1,2 km": "1.2 km",
+  "⌖ À moins de 500 m": "⌖ Within 500 m",
+  "Lancer le scan": "Start scan",
+  "Actualiser le scan": "Refresh scan",
+  "Localisation en cours...": "Getting your location...",
+  "Votre position apparaîtra ici après autorisation.": "Your location will appear here after you grant permission.",
+  "Les profils affichés sont de vrais membres ayant activé la découverte. Votre position exacte n’est jamais montrée.": "Profiles shown are real members who enabled discovery. Your exact location is never shown.",
+  "Activez la localisation pour rechercher des profils dans un rayon de 2 km.": "Enable location to find profiles within a 2 km radius.",
+  "Rafraîchir la recherche lorsque votre position change": "Refresh the search when your location changes",
+  "L’accès à la localisation a été refusé. Autorisez-la dans les paramètres du navigateur puis réessayez.": "Location access was denied. Allow it in your browser settings, then try again.",
+  "Votre position est actuellement indisponible. Vérifiez le signal GPS ou réseau.": "Your location is currently unavailable. Check your GPS or network signal.",
+  "Le délai de localisation est dépassé. Réessayez.": "The location request timed out. Please try again.",
+  "Impossible d’obtenir votre position. Réessayez.": "Could not get your location. Please try again.",
+  "Votre position": "Your location",
+  "Démo": "Demo",
+  "Aucun profil trouvé dans ce rayon.": "No profiles found in this radius.",
+  "Distance": "Distance",
+  "Centres d’intérêt": "Interests",
+  "Aucune biographie renseignée.": "No bio added.",
+  "Chargement du profil...": "Loading profile...",
+  "away": "away",
+  "Envoyer un message": "Send a message",
+  "Voir le profil de": "View profile of",
+  "ans": "years old",
+  "Notifications": "Notifications",
+  "Demandes d’amis": "Friend requests",
+  "Paramètres des notifications": "Notification settings",
+  "Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.": "Choose which alerts you want to receive while Munu is open.",
+  "Notifications du navigateur": "Browser notifications",
+  "Autoriser les notifications": "Allow notifications",
+  "Cliquez pour demander l’autorisation au navigateur.": "Click to request permission from your browser.",
+  "Notifications autorisées.": "Notifications are allowed.",
+  "Notifications déjà autorisées": "Notifications already allowed",
+  "Les notifications sont bloquées dans les paramètres de votre navigateur.": "Notifications are blocked in your browser settings.",
+  "Autorisation bloquée dans le navigateur": "Permission blocked in your browser",
+  "Ce navigateur ne prend pas en charge les notifications système.": "This browser does not support system notifications.",
+  "Navigateur incompatible": "Unsupported browser",
+  "Ouvre Munu en HTTPS (ou sur localhost) pour autoriser les notifications.": "Open Munu over HTTPS (or localhost) to allow notifications.",
+  "Connexion sécurisée requise": "Secure connection required",
+  "Activer les alertes": "Enable alerts",
+  "Recevoir une alerte pour les nouvelles demandes d’amis.": "Get an alert for new friend requests.",
+  "Recevoir une alerte pour les nouveaux messages.": "Get an alert for new messages.",
+  "Munu doit rester ouvert pour recevoir ces alertes.": "Munu must remain open to receive these alerts.",
+  "Nouvelle demande d’ami": "New friend request",
+  "Vous avez reçu une nouvelle demande d’ami.": "You received a new friend request.",
+  "Nouveau message": "New message",
+  "Vous avez reçu un nouveau message.": "You received a new message.",
+  "Chargement des demandes...": "Loading requests...",
+  "Aucune demande d’ami pour le moment.": "No friend requests yet.",
+  "vous a envoyé une demande d’ami": "sent you a friend request",
+  "Accepter": "Accept",
+  "Ajouter": "Add friend",
+  "Demande envoyée": "Request sent",
+  "Aucune publication pour le moment.": "No posts yet.",
+  "Aucune photo publiée pour le moment.": "No photos posted yet.",
+  "Chargement des photos...": "Loading photos...",
+  "Publier une photo": "Post a photo",
+  "Ajouter une photo": "Add a photo",
+  "Choisir une image": "Choose an image",
+  "Votre photo sera publiée sur votre profil.": "Your photo will be posted to your profile.",
+  "Légende facultative...": "Add a caption (optional)...",
+  "La photo doit faire 5 Mo maximum.": "The photo must be 5 MB or smaller.",
+  "Formats acceptés : JPG, PNG ou WebP.": "Accepted formats: JPG, PNG or WebP.",
+  "Impossible de publier la photo : ": "Could not post photo: ",
+  "Impossible de charger les photos : ": "Could not load photos: ",
+  "Chargement de vos photos...": "Loading your photos...",
+  "Publication photo": "Photo post",
+  "Photo publiée": "Photo posted",
+  "Chargement des discussions...": "Loading chats...",
+  "Chargement des messages...": "Loading messages...",
+  "Vos discussions avec vos amis apparaîtront ici.": "Your chats with friends will appear here.",
+  "Démarrer la conversation": "Start the conversation",
+  "Se déconnecter": "Sign out",
+  "Fermer cette session Munu": "End this Munu session",
+  "Écrire un message...": "Write a message...",
+  "Envoyer": "Send",
+  "Messages privés": "Private messages",
+  "Aucun message. Envoyez le premier !": "No messages yet. Send the first one!",
+  "Ajoutez un ami et acceptez sa demande pour commencer à discuter.": "Add a friend and accept their request to start chatting.",
+  "2 nouvelles": "2 new",
+  "a aimé votre réel": "liked your reel",
+  "est passé à moins de 500 m": "came within 500 m",
+  "Voir": "View",
+  "Les Réels": "Reels",
+  "Réels": "Reels",
+  "Profil": "Profile",
+  "Messagerie": "Messages",
+  "Publications": "Posts",
+  "Photo de profil": "Profile photo",
+  "Publications du profil": "Profile posts",
+  "Vos amis": "Your friends",
+  "Il y a 2 h": "2 hours ago",
+  "Il y a 5 h": "5 hours ago",
+  "Votre profil": "Your profile",
+  "publications": "posts",
+  "amis": "friends",
+  "Modifier le profil": "Edit profile",
+  "Modifier": "Edit",
+  "Paramètres": "Settings",
+  "Fermer": "Close",
+  "Mes réels": "My reels",
+  "Apparence": "Appearance",
+  "Paramètres du profil": "Profile settings",
+  "Choisir les alertes du navigateur": "Choose browser alerts",
+  "Enregistrer les modifications": "Save changes",
+  "Importer une image ou choisir un avatar": "Upload an image or choose an avatar",
+  "Visibilité du profil": "Profile visibility",
+  "Choisissez qui peut voir votre profil": "Choose who can see your profile",
+  "Scan automatique": "Automatic nearby scan",
+  "Être averti des profils à proximité": "Get notified about nearby profiles",
+  "Messages": "Messages",
+  "Autoriser les demandes de message": "Allow message requests",
+  "Apparence et thème": "Appearance and theme",
+  "Choisir le thème de l’application": "Choose the app theme",
+  "Discussions": "Chats",
+  "Personnaliser le fond d’écran de chaque discussion": "Customize each chat’s wallpaper",
+  "À propos de Munu": "About Munu",
+  "Version, mentions légales et confidentialité": "Version, legal information and privacy",
+  "Munu — Rencontrez de vraies personnes autour de vous, partagez et échangez en toute simplicité.": "Munu — Meet real people around you, share and connect with ease.",
+  "Conçu et développé par :": "Designed and developed by:",
+  "À Pointe-Noire, République du Congo": "Pointe-Noire, Republic of the Congo",
+  "E-mail de contact et support :": "Contact and support email:",
+  "Mentions légales": "Legal information",
+  "Éditeur :": "Publisher:",
+  "Munu, conçu et développé par ANTONIO Brando Daryl, à Pointe-Noire, République du Congo.": "Munu, designed and developed by ANTONIO Brando Daryl, in Pointe-Noire, Republic of the Congo.",
+  "Contact :": "Contact:",
+  "Hébergement :": "Hosting:",
+  "l’hébergeur n’est pas défini dans cette maquette et devra être renseigné avant sa mise en ligne publique.": "no hosting provider has been selected for this prototype. The provider must be identified before public release.",
+  "Propriété intellectuelle :": "Intellectual property:",
+  "les éléments propres à Munu sont protégés. Les contenus tiers restent soumis à leurs licences respectives.": "Munu’s original materials are protected. Third-party content remains subject to its respective licenses.",
+  "Conditions d’utilisation": "Terms of use",
+  "Âge minimum :": "Minimum age:",
+  "l’inscription est réservée aux personnes âgées d’au moins 15 ans. En créant un compte, l’utilisateur confirme que sa date de naissance est exacte.": "registration is for people aged 15 or older. By creating an account, users confirm that their date of birth is accurate.",
+  "Les membres de moins de 18 ans peuvent choisir une visibilité limitée aux autres mineurs ou ouverte à tous. Chacun doit respecter ce choix et ne pas chercher à contourner les protections d’âge.": "Members under 18 can limit profile visibility to other minors or make it visible to everyone. Everyone must respect this choice and must not try to bypass age protections.",
+  "Respecter les autres : harcèlement, menaces, discrimination, usurpation d’identité et contenus illégaux sont interdits.": "Respect others: harassment, threats, discrimination, impersonation and illegal content are prohibited.",
+  "Ne publier que des photos, vidéos et informations que l’on est autorisé à partager; respecter la vie privée et le consentement des personnes représentées.": "Only post photos, videos and information you are authorized to share; respect the privacy and consent of anyone depicted.",
+  "Ne pas publier son adresse exacte, ses coordonnées sensibles ou celles d’une autre personne.": "Do not post your exact address, sensitive contact details or someone else’s personal information.",
+  "Utiliser les outils de signalement et contacter le support en cas de problème.": "Use the reporting tools and contact support if there is a problem.",
+  "Munu peut retirer un contenu ou suspendre un accès en cas d’abus, sous réserve des règles applicables. Ces conditions devront être adaptées au service final et à son droit applicable.": "Munu may remove content or suspend access in cases of abuse, subject to applicable rules. These terms must be adapted to the final service and applicable law.",
+  "Politique de confidentialité": "Privacy policy",
+  "Données concernées :": "Data we may process:",
+  "selon les fonctions activées, Munu peut traiter le prénom, le genre, la date de naissance, les centres d’intérêt, les coordonnées de compte, la photo ou l’avatar, les publications, les messages, les préférences et la position nécessaire à la recherche de proximité.": "Depending on enabled features, Munu may process your first name, gender, date of birth, interests, account contact details, photo or avatar, posts, messages, preferences and location needed for nearby discovery.",
+  "Utilisation :": "Use:",
+  "ces données servent à créer et afficher le profil, proposer des personnes dans un rayon pouvant aller jusqu’à 2 km, permettre les échanges, gérer les préférences et protéger la communauté. La géolocalisation doit être demandée avec autorisation; la position exacte ne doit pas être affichée publiquement.": "This data is used to create and display profiles, suggest people within a radius of up to 2 km, enable communication, manage preferences and protect the community. Location access must be requested with permission; your exact location must not be shown publicly.",
+  "Mineurs :": "Minors:",
+  "l’âge minimum est de 15 ans. Les paramètres de visibilité des 15–17 ans doivent être respectés. Munu ne doit pas utiliser leurs données à des fins de publicité ciblée.": "The minimum age is 15. Visibility settings for users aged 15–17 must be respected. Munu must not use their data for targeted advertising.",
+  "Durée et droits :": "Retention and your rights:",
+  "dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à": "In the final service, data should be kept only as long as necessary and then deleted in line with applicable obligations. To request access, correction or deletion of data, or withdraw consent, email",
+  "Données et stockage :": "Data and storage:",
+  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
+  "Actualités :": "News:",
+  "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews via Supabase pour rechercher ces articles; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs et les articles s’ouvrent sur leur source originale.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to news sources through Supabase (GNews, or RFI’s RSS feed for French-language music); account identifiers, messages and location are not included. Articles open at their original sources.",
+  "Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.": "This information is a draft, not legal advice. Before launch, it must be reviewed and completed with the official publisher, hosting provider, retention periods and actual data processing activities.",
+  "© 2026 Munu app. Tous droits réservés.": "© 2026 Munu app. All rights reserved.",
+  "Choisissez un fond d’écran différent pour chaque conversation.": "Choose a different wallpaper for each chat.",
+  "Classique": "Classic",
+  "Lavande": "Lavender",
+  "Coucher de soleil": "Sunset",
+  "Océan": "Ocean",
+  "Forêt": "Forest",
+  "À proximité · en ligne": "Nearby · online",
+  "Fond d’écran": "Wallpaper",
+  "Aujourd’hui": "Today",
+  "Salut ! Tu es disponible aujourd’hui ?": "Hey! Are you free today?",
+  "Oui, avec plaisir !": "Yes, sounds good!",
+  "On se retrouve près du parc ?": "Shall we meet near the park?",
+  "En ligne": "Online",
+  "Clair": "Light",
+  "Sombre": "Dark",
+  "Personnalisez l’apparence de Munu sur cet appareil.": "Customize how Munu looks on this device.",
+  "Photo de": "Photo of",
+  "Choisir un avatar": "Choose an avatar",
+  "Aperçu de la photo de profil": "Profile photo preview",
+  "Importer une image": "Upload an image",
+  "Images JPG, PNG ou autre format image (5 Mo maximum).": "JPG, PNG or other image formats (5 MB maximum).",
+  "Choisissez un fichier image valide.": "Please choose a valid image file.",
+  "L’image doit faire 5 Mo maximum.": "The image must be 5 MB or smaller.",
+  "Impossible de lire cette image. Réessayez.": "Unable to read this image. Please try again.",
+  "Importez une image avant d’enregistrer.": "Upload an image before saving.",
+  "Choisissez une langue pour Munu.": "Choose a language for Munu.",
+  "Vous pourrez la modifier plus tard dans les paramètres.": "You can change it later in Settings.",
+  "Choisissez votre langue": "Choose your language",
+  "Continuer en français": "Continue in French",
+  "Continue in English": "Continue in English",
+  "Langue": "Language",
+  "Langue d’utilisation": "App language",
+  "Choisir la langue d’utilisation de l’application": "Choose the language used in the app",
+  "Anglais": "English",
+  "Fond : Classique": "Wallpaper: Classic",
+  "Fond : Lavande": "Wallpaper: Lavender",
+  "Fond : Coucher de soleil": "Wallpaper: Sunset",
+  "Fond : Océan": "Wallpaper: Ocean",
+  "Fond : Forêt": "Wallpaper: Forest",
+  "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿": "Curious about the neighborhood · always up for discovering a new spot 🌿",
+  "Vos amis acceptés peuvent voir vos réels.": "Only your accepted friends can see your reels.",
+  "Publier un réel": "Post a reel",
+  "Ajouter une vidéo": "Add a video",
+  "Changer la vidéo": "Change video",
+  "Aucune vidéo sélectionnée": "No video selected",
+  "Ajoutez une vidéo MP4 ou WebM jusqu’à 50 Mo. Maximum 60 secondes.": "Upload an MP4 or WebM video up to 50 MB. Maximum 60 seconds.",
+  "Ajouter une légende...": "Add a caption...",
+  "Partager le réel": "Share reel",
+  "Chargement des réels...": "Loading reels...",
+  "Chargement des commentaires...": "Loading comments...",
+  "Aucun réel de vos amis pour le moment.": "No reels from your friends yet.",
+  "Vous n’avez publié aucun réel pour le moment.": "You haven’t posted any reels yet.",
+  "Chargement de vos réels...": "Loading your reels...",
+  "Publication en cours...": "Posting...",
+  "Impossible de charger les réels : ": "Could not load reels: ",
+  "Impossible de charger les commentaires : ": "Could not load comments: ",
+  "Impossible de publier ce réel : ": "Could not post this reel: ",
+  "Impossible de modifier le j’aime : ": "Could not update the like: ",
+  "Impossible d’ajouter le commentaire : ": "Could not add the comment: ",
+  "Impossible de charger les interactions des actualités : ": "Could not load news interactions: ",
+  "Impossible de modifier le j’aime sur cette actualité : ": "Could not update this news like: ",
+  "Impossible de charger les commentaires de cette actualité : ": "Could not load comments for this news article: ",
+  "Formats acceptés : MP4 ou WebM.": "Accepted formats: MP4 or WebM.",
+  "La vidéo doit faire 50 Mo maximum.": "The video must be 50 MB or smaller.",
+  "La vidéo doit durer entre 1 et 60 secondes.": "The video must be between 1 and 60 seconds.",
+  "Impossible de lire la durée de cette vidéo.": "Could not read the video duration.",
+  "Votre navigateur ne prend pas en charge les téléversements sécurisés.": "Your browser does not support secure uploads.",
+  "J’aime": "Like",
+  "Retirer le j’aime": "Unlike",
+  "Commenter": "Comment",
+  "Écrire un commentaire...": "Write a comment...",
+  "Aucun commentaire pour le moment.": "No comments yet.",
+  "Publier": "Post",
+  "Vos photos publiées et vos réels seront automatiquement supprimés du serveur après 24 heures.": "Your posted photos and reels will be automatically deleted from the server after 24 hours.",
+  "Options de la publication": "Post options",
+  "Options du réel": "Reel options",
+  "Supprimer": "Delete",
+  "Supprimer cette publication ? Cette action est irréversible.": "Delete this post? This cannot be undone.",
+  "Suppression en cours...": "Deleting...",
+  "Publication introuvable.": "Post not found.",
+  "Cette publication a déjà été supprimée.": "This post has already been deleted.",
+  "Impossible de supprimer la photo : ": "Could not delete the photo: ",
+  "Impossible de supprimer le réel : ": "Could not delete the reel: "
+};
+
+function translateText(value) {
+  if (state.language !== "en") return value;
+  if (englishText[value]) return englishText[value];
+  const dynamicTranslations = [
+    [/^Entrez (.+)\.$/, "Enter $1."],
+    [/^(.+), (\d+) ans$/, "$1, $2 years old"],
+    [/^Il y a (\d+) h$/, "$1 hours ago"],
+    [/^À moins de (\d+) m$/, "Within $1 m"],
+    [/^Publication (\d+) de (.+)$/, "Post $1 by $2"],
+    [/^Ouvrir la discussion avec (.+)$/, "Open chat with $1"],
+    [/^Choisir le fond d’écran de la discussion avec (.+)$/, "Choose the chat wallpaper for $1"],
+    [/^Photo de (.+)$/, "Photo of $1"],
+    [/^Fond : (.+)$/, "Wallpaper: $1"]
+  ];
+  for (const [pattern, replacement] of dynamicTranslations) {
+    if (pattern.test(value)) return value.replace(pattern, replacement);
+  }
+  return value;
+}
+
+function showMediaExpiryNotice() {
+  if (!mediaExpiryToast) {
+    mediaExpiryToast = document.createElement("div");
+    mediaExpiryToast.className = "media-expiry-toast";
+    mediaExpiryToast.setAttribute("role", "status");
+    mediaExpiryToast.setAttribute("aria-live", "polite");
+    document.body.appendChild(mediaExpiryToast);
+  }
+  mediaExpiryToast.textContent = translateText("Vos photos publiées et vos réels seront automatiquement supprimés du serveur après 24 heures.");
+  mediaExpiryToast.classList.add("visible");
+  if (mediaExpiryToastTimer) window.clearTimeout(mediaExpiryToastTimer);
+  mediaExpiryToastTimer = window.setTimeout(() => {
+    if (mediaExpiryToast) mediaExpiryToast.classList.remove("visible");
+    mediaExpiryToastTimer = null;
+  }, 4000);
+}
+
+function closeMediaMenus(container) {
+  container.querySelectorAll(".media-more-menu").forEach(menu => {
+    menu.hidden = true;
+    const button = menu.parentElement.querySelector(".media-more-btn");
+    if (button) button.setAttribute("aria-expanded", "false");
+  });
+}
+
+function bindMediaOverflowMenus(container) {
+  container.querySelectorAll(".media-more-btn").forEach(button => {
+    button.onclick = event => {
+      event.stopPropagation();
+      const menu = button.parentElement.querySelector(".media-more-menu");
+      const shouldOpen = menu.hidden;
+      closeMediaMenus(container);
+      menu.hidden = !shouldOpen;
+      button.setAttribute("aria-expanded", String(shouldOpen));
+    };
+  });
+  container.querySelectorAll(".media-delete-btn").forEach(button => {
+    button.onclick = async event => {
+      event.stopPropagation();
+      const media = button.closest("[data-media-kind]");
+      if (!media || !window.confirm(translateText("Supprimer cette publication ? Cette action est irréversible."))) return;
+      const mediaKind = media.dataset.mediaKind;
+      const mediaId = media.dataset.mediaId;
+      const status = media.querySelector(".media-delete-status, .reel-card-status");
+      const originalLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = translateText("Suppression en cours...");
+      closeMediaMenus(container);
+      if (status) status.textContent = "";
+      try {
+        await deleteOwnMedia(mediaKind, mediaId, button);
+      } catch (error) {
+        if (status) {
+          status.textContent = translateText(mediaKind === "photo" ? "Impossible de supprimer la photo : " : "Impossible de supprimer le réel : ") + error.message;
+        }
+        button.disabled = false;
+        button.textContent = originalLabel;
+      }
+    };
+  });
+  container.onclick = event => {
+    if (!event.target.closest(".media-more-wrap")) closeMediaMenus(container);
+  };
+}
+
+async function deleteOwnMedia(mediaKind, mediaId, actionButton) {
+  if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+  if (mediaKind === "photo") {
+    const post = state.profilePosts.find(item => item.id === mediaId);
+    if (!post) throw new Error(translateText("Publication introuvable."));
+    const { error: storageError } = await supabaseClient.storage
+      .from("munu-photo-posts")
+      .remove([post.image_path]);
+    if (storageError) throw storageError;
+    const { data, error } = await supabaseClient
+      .from("photo_posts")
+      .delete()
+      .eq("id", mediaId)
+      .eq("user_id", state.user.id)
+      .select("id");
+    if (error) throw error;
+    if (!data || !data.length) throw new Error(translateText("Cette publication a déjà été supprimée."));
+    state.profilePosts = state.profilePosts.filter(item => item.id !== mediaId);
+    const profileContent = actionButton.closest("#profile-content");
+    if (profileContent) renderProfileContent(profileContent);
+    const postCount = document.querySelector(".profile-post-count");
+    if (postCount) postCount.textContent = String(state.profilePosts.length);
+    return;
+  }
+
+  if (mediaKind !== "reel") throw new Error(translateText("Publication introuvable."));
+  const reel = state.profileReels.find(item => item.reel_id === mediaId);
+  const card = actionButton.closest(".reel-card");
+  const videoPath = reel && reel.video_path ? reel.video_path : card && card.dataset.videoPath;
+  if (!videoPath) throw new Error(translateText("Publication introuvable."));
+  const { error: storageError } = await supabaseClient.storage
+    .from("munu-reels")
+    .remove([videoPath]);
+  if (storageError) throw storageError;
+  const { data, error } = await supabaseClient
+    .from("reels")
+    .delete()
+    .eq("id", mediaId)
+    .eq("user_id", state.user.id)
+    .select("id");
+  if (error) throw error;
+  if (!data || !data.length) throw new Error(translateText("Cette publication a déjà été supprimée."));
+  state.profileReels = state.profileReels.filter(item => item.reel_id !== mediaId);
+  const profileContent = actionButton.closest("#profile-content");
+  if (profileContent) renderProfileContent(profileContent);
+  else if (card) card.remove();
+}
+
+function translateDom(root) {
+  if (state.language !== "en") return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    const text = node.nodeValue;
+    const content = text.trim();
+    if (content) node.nodeValue = text.replace(content, translateText(content));
+  }
+  [root, ...root.querySelectorAll("*")].forEach(element => {
+    ["aria-label", "placeholder", "title", "alt"].forEach(attribute => {
+      const value = element.getAttribute(attribute);
+      if (value) element.setAttribute(attribute, translateText(value));
+    });
+  });
+}
+
+function icon(name, size = 22) {
+  const paths = {
+    home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+    reels: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8 6 4-6 4zM4 8h16M8 3l3 5m5-5 3 5"/>',
+    profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    plane: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    chat: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>',
+    grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+    heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 1.9Z"/>'
+  };
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
+}
+
+function escapeHTML(value) {
+  return value.replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+function brandMarkup() {
+  return `<div class="brand"><div class="brand-mark"><img src="image_89973a80.png" alt=""></div><div class="brand-name">Munu</div></div>`;
+}
+
+const avatar = (seed, bg = "d9e7db") =>
+  `https://api.dicebear.com/9.x/adventurer-neutral/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${bg}`;
+
+function profilePhoto(seed = state.profileSeed, bg = "d7ef75") {
+  return state.profilePhotoType === "image" && state.profileImageData
+    ? state.profileImageData
+    : avatar(seed, bg);
+}
+
+const people = [
+  { name: "Maya", age: 24, seed: "Maya", bg: "e4c1ad", east: 260, north: 320 },
+  { name: "Jules", age: 27, seed: "Jules", bg: "b8d9c3", east: -430, north: 520 },
+  { name: "Nora", age: 21, seed: "Nora", bg: "ddd1ee", east: 620, north: -980 },
+  { name: "Sacha", age: 29, seed: "Sacha", bg: "c9dceb", east: -650, north: -320 }
+];
+
+const wallpaperOptions = [
+  { id: "classic", name: "Classique" },
+  { id: "lavender", name: "Lavande" },
+  { id: "sunset", name: "Coucher de soleil" },
+  { id: "ocean", name: "Océan" },
+  { id: "forest", name: "Forêt" }
+];
+
+function shell(content, extra = "") {
+  app.innerHTML = `<div class="phone-shell ${extra}">${content}</div>`;
+  translateDom(app);
+  window.scrollTo(0, 0);
+}
+
+function landing() {
+  if (state.newsRefreshTimer) {
+    clearTimeout(state.newsRefreshTimer);
+    state.newsRefreshTimer = null;
+  }
+  shell(`
+    <main class="landing">
+      <header>${brandMarkup()}</header>
+      <div class="landing-art">
+        <div class="orbit"></div>
+        <div class="main-avatar"><img src="${avatar("Lina", "d7ef75")}" alt="Avatar"></div>
+        <div class="distance-pill">● À moins de 2 km</div>
+      </div>
+      <h1>Rencontrez près de chez vous.</h1>
+      <p>Découvrez les personnes, les idées et les moments qui vous entourent.</p>
+      <div class="landing-actions">
+        <button class="primary-btn" id="start">Créer mon profil</button>
+        <button class="login-link" id="login">J'ai déjà un compte</button>
+      </div>
+    </main>
+  `);
+  document.querySelector("#start").onclick = signup;
+  document.querySelector("#login").onclick = loginScreen;
+  if (state.languagePromptPending) openLanguageSettings(true);
+}
+
+function onboardingHeader(step, title, subtitle, body) {
+  shell(`
+    <main class="onboarding">
+      <div class="top-row">
+        <button class="icon-btn" id="back" aria-label="Retour">‹</button>
+        <span class="step-count">${step} / 3</span>
+      </div>
+      <div class="progress"><div style="width:${step * 100 / 3}%"></div></div>
+      <h2>${title}</h2>
+      <p class="subtitle">${subtitle}</p>
+      ${body}
+    </main>
+  `);
+  document.querySelector("#back").onclick = () => {
+    if (state.isLogin) {
+      state.isLogin = false;
+      state.authError = "";
+      return landing();
+    }
+    if (step === 1) return landing();
+    state.step--;
+    renderStep();
+  };
+}
+
+function renderStep() {
+  const step = state.step;
+  if (step === 1) signup();
+  if (step === 2) interests();
+  if (step === 3) auth();
+  if (step === 5) welcome();
+}
+
+function loginScreen() {
+  state.isLogin = true;
+  state.auth = "Email";
+  auth();
+}
+
+function signup() {
+  state.isLogin = false;
+  state.step = 1;
+  onboardingHeader(1, "Parlez-nous de vous", "Quelques informations pour personnaliser votre expérience.", `
+    <div class="form-stack">
+      <div class="field"><label>Prénom</label><input id="firstname" maxlength="20" placeholder="Votre prénom"></div>
+      <div class="field"><label>Genre</label><div class="gender-row">
+        <button class="choice" data-gender="Femme">Femme</button>
+        <button class="choice" data-gender="Homme">Homme</button>
+        <button class="choice" data-gender="Autre">Autre</button>
+      </div></div>
+      <div class="field"><label>Date de naissance</label><input id="birth" type="date"></div>
+      <div id="minorArea"></div>
+    </div>
+    <div class="bottom-action"><button class="primary-btn" id="next">Continuer</button></div>
+  `);
+  document.querySelectorAll(".choice").forEach(btn => btn.onclick = () => {
+    document.querySelectorAll(".choice").forEach(b => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    state.gender = btn.dataset.gender;
+  });
+  document.querySelector("#birth").onchange = (event) => {
+    state.birth = event.target.value;
+    const age = getAge(event.target.value);
+    state.visibility = age >= 15 && age < 18 ? "Moins de 18 ans" : "Tous";
+    const area = document.querySelector("#minorArea");
+    area.innerHTML = age >= 15 && age < 18 ? `
+      <div class="minor-card">
+        <strong>Qui peut voir votre profil ?</strong>
+        <div class="gender-row">
+          <button class="choice selected" data-visible="Moins de 18 ans">- 18 ans</button>
+          <button class="choice" data-visible="Tous">Tout le monde</button>
+        </div>
+      </div>` : "";
+    translateDom(area);
+    area.querySelectorAll(".choice").forEach(btn => btn.onclick = () => {
+      area.querySelectorAll(".choice").forEach(b => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      state.visibility = btn.dataset.visible;
+    });
+  };
+  document.querySelector("#next").onclick = () => {
+    const name = document.querySelector("#firstname").value.trim();
+    if (!name || !state.gender || !state.birth) return alert(translateText("Complétez votre prénom, genre et date de naissance."));
+    const age = getAge(state.birth);
+    if (age < 15) return alert(translateText("Vous devez avoir au moins 15 ans pour rejoindre Munu."));
+    state.profileName = name;
+    interests();
+  };
+}
+
+function getAge(birth) {
+  if (!birth) return 0;
+  const today = new Date();
+  const date = new Date(birth);
+  let age = today.getFullYear() - date.getFullYear();
+  const m = today.getMonth() - date.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < date.getDate())) age--;
+  return age;
+}
+
+function interests() {
+  state.step = 2;
+  const options = [
+    ["Musique","🎵"],["Voyage","✈️"],["Cuisine","🍜"],["Sport","🏀"],
+    ["Cinéma","🎬"],["Nature","🌿"],["Lecture","📚"],["Art","🎨"],
+    ["Jeux","🎮"],["Mode","👟"]
+  ];
+  onboardingHeader(2, "Vos centres d'intérêt", "Choisissez au moins 3 thèmes qui vous ressemblent.", `
+    <div class="interest-grid">${options.map(([name, emoji]) => `
+      <button class="interest-chip ${state.interests.includes(name) ? "selected" : ""}" data-interest="${name}">
+        <span class="emoji">${emoji}</span><span>${name}</span>
+      </button>`).join("")}</div>
+    <div class="bottom-action"><button class="primary-btn" id="next">Confirmer mes choix</button></div>
+  `);
+  document.querySelectorAll(".interest-chip").forEach(btn => btn.onclick = () => {
+    const name = btn.dataset.interest;
+    btn.classList.toggle("selected");
+    state.interests = state.interests.includes(name) ? state.interests.filter(i => i !== name) : [...state.interests, name];
+  });
+  document.querySelector("#next").onclick = () => {
+    if (state.interests.length < 3) return alert(translateText("Sélectionnez au moins 3 centres d'intérêt."));
+    auth();
+  };
+}
+
+function auth() {
+  state.step = 3;
+  onboardingHeader(3, state.isLogin ? "Connectez-vous à Munu" : "Créer mon compte Munu",
+    "Aucun code ne sera envoyé. Utilisez un e-mail ou numéro vous appartenant et un mot de passe pour retrouver votre compte sur un autre appareil. Le contact ne sera pas vérifié.", `
+    <form class="auth-form" id="auth-form" novalidate>
+      <div class="auth-grid">
+        <button type="button" class="auth-option ${state.auth === "Téléphone" ? "selected" : ""}" data-auth="Téléphone">
+          <span class="auth-icon">☎</span><div><strong>Téléphone</strong><span>Numéro et mot de passe</span></div>
+        </button>
+        <button type="button" class="auth-option ${state.auth === "Email" ? "selected" : ""}" data-auth="Email">
+          <span class="auth-icon">✉</span><div><strong>Adresse e-mail</strong><span>Adresse e-mail et mot de passe</span></div>
+        </button>
+      </div>
+      <div style="margin-top:14px" id="authField"></div>
+      <p class="photo-error" id="auth-error" role="alert">${escapeHTML(state.authError)}</p>
+      <div class="bottom-action"><button class="primary-btn" id="submit-auth" type="submit">${state.isLogin ? "Se connecter" : "Créer mon compte"}</button></div>
+    </form>
+  `);
+  function updateAuthField() {
+    const field = document.querySelector("#authField");
+    const isPhone = state.auth === "Téléphone";
+    field.innerHTML = `
+      <div class="field">
+        <label for="contact">${isPhone ? "Numéro de téléphone" : "Adresse e-mail"}</label>
+        <input id="contact" name="contact" type="${isPhone ? "tel" : "email"}"
+          autocomplete="${isPhone ? "tel" : "email"}"
+          placeholder="${isPhone ? "+242 06 123 45 67" : "vous@example.com"}" required>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label for="password">${state.isLogin ? "Mot de passe" : "Créer un mot de passe"}</label>
+        <input id="password" name="password" type="password"
+          autocomplete="${state.isLogin ? "current-password" : "new-password"}"
+          placeholder="${state.isLogin ? "" : "Au moins 8 caractères"}"
+          ${state.isLogin ? "" : 'minlength="8"'} required>
+      </div>
+      ${state.isLogin ? "" : `
+        <div class="field" style="margin-top:12px">
+          <label for="confirm-password">Confirmez le mot de passe</label>
+          <input id="confirm-password" name="confirm-password" type="password"
+            autocomplete="new-password" minlength="8" required>
+        </div>`}`;
+    translateDom(field);
+  }
+  updateAuthField();
+  document.querySelectorAll(".auth-option").forEach(btn => btn.onclick = () => {
+    document.querySelectorAll(".auth-option").forEach(b => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    state.auth = btn.dataset.auth;
+    state.authError = "";
+    document.querySelector("#auth-error").textContent = "";
+    updateAuthField();
+  });
+  document.querySelector("#auth-form").onsubmit = event => {
+    event.preventDefault();
+    if (!event.currentTarget.reportValidity()) return;
+    submitAuthentication();
+  };
+}
+
+async function submitAuthentication() {
+  const errorElement = document.querySelector("#auth-error");
+  const button = document.querySelector("#submit-auth");
+  if (!supabaseClient) {
+    errorElement.textContent = "Le client Supabase n’a pas pu être chargé. Vérifiez votre connexion Internet puis rechargez l’application.";
+    return;
+  }
+  const contact = document.querySelector("#contact").value.trim();
+  const password = document.querySelector("#password").value;
+  const isPhone = state.auth === "Téléphone";
+  const contactKey = isPhone ? "phone" : "email";
+  const isLogin = state.isLogin;
+  if (!contact) {
+    errorElement.textContent = translateText(`Entrez ${isPhone ? "votre numéro" : "votre adresse e-mail"}.`);
+    return;
+  }
+  if (!isLogin && password.length < 8) {
+    errorElement.textContent = translateText("Le mot de passe doit contenir au moins 8 caractères.");
+    return;
+  }
+  if (!isLogin && password !== document.querySelector("#confirm-password").value) {
+    errorElement.textContent = translateText("Les mots de passe ne correspondent pas.");
+    return;
+  }
+  if (isPhone) state.phone = contact; else state.email = contact;
+  button.disabled = true;
+  button.textContent = translateText(isLogin ? "Connexion en cours..." : "Création du compte...");
+  errorElement.textContent = "";
+  try {
+    if (isLogin) {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({
+        [contactKey]: contact,
+        password
+      });
+      if (error) throw error;
+      if (!data.session || !data.user) throw new Error("Aucune session de connexion n’a été créée.");
+      state.user = data.user;
+      await loadProfileFromSupabase();
+    } else {
+      const { data, error } = await supabaseClient.auth.signUp({
+        [contactKey]: contact,
+        password,
+        options: {
+          data: {
+            display_name: state.profileName,
+            gender: state.gender,
+            birth_date: state.birth,
+            visibility: state.visibility === "Moins de 18 ans" ? "under_18" : "everyone",
+            interests: state.interests
+          }
+        }
+      });
+      if (error) throw error;
+      if (!data.session || !data.user) {
+        throw new Error(translateText(isPhone
+          ? "Désactivez « Confirm phone » dans Authentication > Providers pour créer un compte sans SMS de confirmation."
+          : "Désactivez « Confirm email » dans Authentication > Providers pour créer un compte sans e-mail de confirmation."));
+      }
+      state.user = data.user;
+      const { data: existingProfile, error: lookupError } = await supabaseClient
+        .from("profiles")
+        .select("id")
+        .eq("id", state.user.id)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (existingProfile) await loadProfileFromSupabase();
+    }
+    state.isLogin = false;
+    state.authError = "";
+    if (!isLogin) {
+      welcome();
+      return;
+    }
+    dashboard();
+  } catch (error) {
+    state.authError = error.message || (isLogin ? "Impossible de se connecter." : "Impossible de créer le compte.");
+    errorElement.textContent = state.authError;
+    button.disabled = false;
+    button.textContent = translateText(isLogin ? "Se connecter" : "Créer mon compte");
+  }
+}
+
+function welcome() {
+  state.step = 5;
+  const seeds = ["Lina","Milo","Aïsha","Noah","Zoe","Kenzo"];
+  shell(`
+    <main class="onboarding welcome-screen">
+      <header class="top-row welcome-header">
+        ${brandMarkup()}
+        <button class="icon-btn" id="close">×</button>
+      </header>
+      <div class="welcome-title">
+        <h2>Bienvenue chez vous</h2>
+        <p class="subtitle">Votre quartier vous attend.</p>
+      </div>
+      <div class="avatar-grid">${seeds.map((seed, i) => `
+        <button class="avatar-option ${seed === state.profileSeed ? "selected" : ""}" data-avatar="${seed}">
+          <img src="${avatar(seed, ["d7ef75","eadbca","ddd1ee","c9dceb","f4d0c5","bdd9b8"][i])}" alt="Avatar ${seed}">
+        </button>`).join("")}</div>
+      <div class="profile-actions">
+        <button class="primary-btn" id="createAvatar">Créer un avatar</button>
+        <button class="secondary-btn" id="addPhoto">Ajouter une photo de profil</button>
+        <button class="text-btn" id="skip">Passer pour plus tard</button>
+      </div>
+    </main>
+  `);
+  document.querySelectorAll(".avatar-option").forEach(btn => btn.onclick = () => {
+    document.querySelectorAll(".avatar-option").forEach(b => b.classList.remove("selected"));
+    btn.classList.add("selected");
+    state.profileSeed = btn.dataset.avatar;
+  });
+  document.querySelector("#createAvatar").onclick = () => completeProfileSetup(false);
+  document.querySelector("#skip").onclick = () => completeProfileSetup(false);
+  document.querySelector("#close").onclick = () => completeProfileSetup(false);
+  document.querySelector("#addPhoto").onclick = () => completeProfileSetup(true);
+}
+
+async function completeProfileSetup(openPhotoEditor) {
+  try {
+    await saveProfileToSupabase();
+    dashboard();
+    if (openPhotoEditor) openProfileEditor();
+  } catch (error) {
+    alert(translateText("Impossible d’enregistrer votre profil : ") + error.message);
+  }
+}
+
+function getStoredVisibility() {
+  if (state.profileVisibility === "friends" || state.profileVisibility === "under_18") {
+    return state.profileVisibility;
+  }
+  return state.visibility === "Moins de 18 ans" ? "under_18" : "everyone";
+}
+
+async function getProfileStoragePath() {
+  if (state.profilePhotoType !== "image") return "";
+  if (!state.profileImageData) throw new Error("Choisissez une image de profil avant d’enregistrer.");
+  if (!state.profileImageData.startsWith("data:")) return state.profileAvatarPath;
+  const response = await fetch(state.profileImageData);
+  if (!response.ok) throw new Error("Impossible de préparer cette image.");
+  const image = await response.blob();
+  const { data, error } = await supabaseClient.storage
+    .from("munu-avatars")
+    .upload(`${state.user.id}/profile`, image, { contentType: image.type, upsert: true });
+  if (error) throw error;
+  return data.path;
+}
+
+async function getSignedAvatarUrl(path) {
+  const { data, error } = await supabaseClient.storage
+    .from("munu-avatars")
+    .createSignedUrl(path, 3600);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+async function resolveAvatarUrl(value) {
+  if (!value) return "";
+  return /^https?:\/\//i.test(value) ? value : getSignedAvatarUrl(value);
+}
+
+async function saveProfileToSupabase() {
+  if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+  const avatarPath = await getProfileStoragePath();
+  const profile = {
+    id: state.user.id,
+    display_name: state.profileName.trim(),
+    gender: state.gender,
+    birth_date: state.birth,
+    visibility: getStoredVisibility(),
+    interests: state.interests,
+    bio: state.profileBio,
+    avatar_url: avatarPath || avatar(state.profileSeed, "d7ef75"),
+    avatar_type: state.profilePhotoType,
+    avatar_seed: state.profileSeed,
+    allow_messages: state.allowMessages,
+    auto_scan: state.autoScan
+  };
+  const { error } = await supabaseClient.from("profiles").upsert(profile, { onConflict: "id" });
+  if (error) throw error;
+  state.profileAvatarPath = avatarPath;
+  state.profileImageData = state.profilePhotoType === "image" ? await getSignedAvatarUrl(avatarPath) : "";
+  state.profileVisibility = profile.visibility;
+}
+
+async function loadProfileFromSupabase() {
+  if (!supabaseClient || !state.user) throw new Error("Aucune session Munu active.");
+  const { data: profile, error } = await supabaseClient
+    .from("profiles")
+    .select("display_name, gender, birth_date, visibility, interests, bio, avatar_url, avatar_type, avatar_seed, allow_messages, auto_scan")
+    .eq("id", state.user.id)
+    .single();
+  if (error) throw error;
+  state.profileName = profile.display_name;
+  state.gender = profile.gender;
+  state.birth = profile.birth_date;
+  state.profileVisibility = profile.visibility;
+  state.visibility = profile.visibility === "under_18" ? "Moins de 18 ans" : "Tous";
+  state.interests = profile.interests || [];
+  state.profileBio = profile.bio || "";
+  state.profileSeed = profile.avatar_seed || "Lina";
+  state.profilePhotoType = profile.avatar_type || "avatar";
+  state.profileAvatarPath = profile.avatar_url || "";
+  state.profileImageData = state.profilePhotoType === "image" && state.profileAvatarPath
+    ? await getSignedAvatarUrl(state.profileAvatarPath)
+    : "";
+  state.allowMessages = profile.allow_messages;
+  state.autoScan = profile.auto_scan;
+  const { data: friendCount, error: countError } = await supabaseClient.rpc("get_my_friend_count");
+  if (countError) throw countError;
+  state.friendCount = friendCount || 0;
+}
+
+function loadSignupMetadata(user) {
+  const metadata = user.user_metadata || {};
+  if (!metadata.display_name || !metadata.gender || !metadata.birth_date) return false;
+  state.profileName = metadata.display_name;
+  state.gender = metadata.gender;
+  state.birth = metadata.birth_date;
+  state.visibility = metadata.visibility === "under_18" ? "Moins de 18 ans" : "Tous";
+  state.profileVisibility = metadata.visibility || "everyone";
+  state.interests = Array.isArray(metadata.interests) ? metadata.interests : [];
+  return true;
+}
+
+function dashboard() {
+  applyTheme();
+  shell(`
+    <main class="dashboard">
+      ${dashboardHeader()}
+      <section class="content" id="view"></section>
+      ${bottomNav()}
+    </main>
+  `);
+  startNotificationListener();
+  document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
+    clearViewedProfile();
+    state.profileReturnConversation = null;
+    state.dashboardView = btn.dataset.view;
+    document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderDashboardView();
+  });
+  document.querySelector("#messages").onclick = openMessages;
+  document.querySelector("#header-notifications").onclick = () => {
+    state.dashboardView = "notifications";
+    renderDashboardView();
+  };
+  renderDashboardView();
+}
+
+function dashboardHeader() {
+  return `<header class="dashboard-header">
+    ${brandMarkup()}
+    <div class="header-actions">
+      <button class="icon-btn" id="messages" aria-label="Messagerie">${icon("plane")}</button>
+      <button class="icon-btn notification-dot" id="header-notifications" aria-label="Notifications">${icon("bell")}</button>
+    </div>
+  </header>`;
+}
+
+function bottomNav() {
+  const items = [
+    ["menu",icon("home"),"Menu"],["search",icon("search"),"Autour"],
+    ["notifications",icon("bell"),"Notifications"],["reels",icon("reels"),"Réels"],["profile",icon("profile"),"Profil"]
+  ];
+  return `<nav class="bottom-nav">${items.map(([view, icon, label]) =>
+    `<button class="nav-item ${state.dashboardView === view ? "active" : ""}" data-view="${view}">
+      <span class="nav-icon">${icon}</span><span>${label}</span>
+    </button>`).join("")}</nav>`;
+}
+
+function renderDashboardView() {
+  if (state.newsRefreshTimer) {
+    clearTimeout(state.newsRefreshTimer);
+    state.newsRefreshTimer = null;
+  }
+  const view = document.querySelector("#view");
+  if (state.dashboardView === "menu") {
+    view.innerHTML = menuView();
+    loadNewsFeed(view);
+  }
+  if (state.dashboardView === "search") {
+    if (state.viewedProfile) {
+      view.innerHTML = friendProfileView(state.viewedProfile);
+      bindFriendProfileActions(view, state.viewedProfile);
+      loadFriendProfile(view, state.viewedProfile);
+    } else {
+      view.innerHTML = searchView();
+      document.querySelector("#scan-nearby").onclick = scanNearby;
+      view.querySelectorAll(".near-profile-open").forEach(button => {
+        button.onclick = () => {
+          const person = state.nearbyProfiles.find(profile => profile.id === button.dataset.profileUserId);
+          if (person) openFriendProfile(person);
+        };
+      });
+      view.querySelectorAll(".friend-action").forEach(button => {
+        button.onclick = () => button.dataset.action === "accept"
+          ? respondToFriendRequest(button.dataset.friendshipId, true)
+          : sendFriendRequest(button.dataset.userId);
+      });
+    }
+  }
+  if (state.dashboardView === "notifications") {
+    view.innerHTML = notificationsView();
+    loadFriendRequests();
+  }
+  if (state.dashboardView === "reels") {
+    view.innerHTML = reelsView();
+    bindReelComposer(view);
+    loadReels(view);
+  }
+  if (state.dashboardView === "profile") {
+    view.innerHTML = profileView();
+    bindProfileActions(view);
+    loadProfilePosts(view);
+    loadProfileReels(view);
+  }
+  document.querySelectorAll(".nav-item").forEach(button => {
+    button.classList.toggle("active", button.dataset.view === state.dashboardView);
+  });
+  translateDom(view);
+}
+
+function menuView() {
+  return `<div class="view-title"><h2>Actualités</h2></div>
+    <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
+    <div class="news-feed" id="news-feed" aria-live="polite">
+      <p class="scan-empty-copy">Chargement des actualités...</p>
+    </div>`;
+}
+
+async function loadNewsFeed(view) {
+  const feed = view.querySelector("#news-feed");
+  if (!feed || !supabaseClient || !state.user) {
+    if (feed) feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + "Vous devez être connecté à Munu.")}</p>`;
+    return;
+  }
+
+  try {
+    const { data, error } = await supabaseClient.functions.invoke("news-feed", {
+      body: { language: state.language }
+    });
+    if (error) throw error;
+    if (!data || !Array.isArray(data.articles)) {
+      throw new Error("Le service d’actualités a renvoyé une réponse invalide.");
+    }
+    if (!feed.isConnected) return;
+
+    const articles = data.articles;
+    if (articles.some(article => !article.id)) {
+      throw new Error("Les articles ne contiennent pas leur identifiant. Appliquez la mise à jour Supabase.");
+    }
+    const { data: interactions, error: interactionsError } = await supabaseClient.rpc("get_news_article_interactions", {
+      p_article_ids: articles.map(article => article.id)
+    });
+    if (interactionsError) throw interactionsError;
+    if (!feed.isConnected) return;
+    const interactionsById = new Map((interactions || []).map(item => [item.article_id, item]));
+    const articlesWithInteractions = articles.map(article => ({
+      ...article,
+      like_count: Number(interactionsById.get(article.id)?.like_count || 0),
+      comment_count: Number(interactionsById.get(article.id)?.comment_count || 0),
+      liked_by_me: Boolean(interactionsById.get(article.id)?.liked_by_me)
+    }));
+    const refreshErrors = Array.isArray(data.refreshErrors) ? data.refreshErrors : [];
+    const warning = renderNewsRefreshErrors(refreshErrors);
+    if (!articles.length) {
+      if (warning) {
+        feed.innerHTML = `${warning}<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + translateText("Aucun article n’est disponible pour le moment."))}</p>`;
+      } else {
+        const emptyMessage = Array.isArray(data.interests) && !data.interests.length
+          ? "Aucun centre d’intérêt enregistré sur votre profil."
+          : "Aucune actualité récente pour ces centres d’intérêt.";
+        feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText(emptyMessage))}</p>`;
+      }
+      return;
+    }
+
+    feed.innerHTML = `${warning}${renderNewsSections(articlesWithInteractions)}`;
+    bindNewsPostActions(feed);
+    feed.querySelectorAll(".news-image").forEach(image => {
+      image.onerror = () => {
+        image.hidden = true;
+        if (image.nextElementSibling) image.nextElementSibling.hidden = false;
+      };
+    });
+    feed.querySelectorAll(".news-source-avatar-image").forEach(image => {
+      image.onerror = () => {
+        image.hidden = true;
+      };
+    });
+    translateDom(feed);
+    scheduleNewsRefresh(articles, view);
+  } catch (error) {
+    if (feed.isConnected) {
+      const response = error && error.context;
+      const message = response && response.status === 404
+        ? translateText("La fonction Supabase news-feed n’est pas déployée.")
+        : `${error.message || "Erreur inconnue."}${response && response.status ? ` (HTTP ${response.status})` : ""}`;
+      feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + message)}</p>`;
+    }
+  }
+}
+
+function scheduleNewsRefresh(articles, view) {
+  const expiries = articles
+    .map(article => Date.parse(article.expires_at))
+    .filter(expiry => Number.isFinite(expiry) && expiry > Date.now());
+  if (!expiries.length) return;
+  const delay = Math.max(5000, Math.min(...expiries) - Date.now() + 5000);
+  state.newsRefreshTimer = window.setTimeout(() => {
+    state.newsRefreshTimer = null;
+    if (state.dashboardView === "menu" && view.isConnected) loadNewsFeed(view);
+  }, delay);
+}
+
+function renderNewsRefreshErrors(errors) {
+  if (!errors.length) return "";
+  const details = errors.map(item => {
+    const interest = translateText(String(item.interest || "Actualités"));
+    return `<li><strong>${escapeHTML(interest)} :</strong> ${escapeHTML(String(item.message || "Erreur d’actualisation."))}</li>`;
+  }).join("");
+  return `<aside class="news-warning" role="status">
+    <strong>${escapeHTML(translateText("Certaines rubriques n’ont pas pu être actualisées : "))}</strong>
+    <ul>${details}</ul>
+  </aside>`;
+}
+
+function renderNewsSections(articles) {
+  const sections = new Map();
+  articles.forEach(article => {
+    if (!sections.has(article.interest)) sections.set(article.interest, []);
+    sections.get(article.interest).push(article);
+  });
+  return Array.from(sections.entries()).map(([interest, items]) => `
+    <section class="news-topic">
+      <h3>${escapeHTML(translateText(interest))}</h3>
+      <div class="news-cards">${items.slice(0, 3).map(renderNewsArticle).join("")}</div>
+    </section>`).join("");
+}
+
+function renderNewsArticle(article) {
+  const isVideo = article.media_type === "video" && article.video_id;
+  const mediaMarkup = isVideo
+    ? `<div class="news-video-wrap">
+         <a href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer" class="news-video-link">
+           <img class="news-image" src="${escapeHTML(article.image_url)}" alt="${escapeHTML(article.title || "Vidéo")}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+           <div class="news-video-badge">YouTube</div>
+           <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>
+         </a>
+       </div>`
+    : article.image_url
+      ? `<img class="news-image" src="${escapeHTML(article.image_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+         <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>`
+      : `<div class="news-image-placeholder">${escapeHTML(translateText("Image indisponible"))}</div>`;
+  const publishedAt = Date.parse(article.published_at);
+  const publishedDate = Number.isFinite(publishedAt)
+    ? new Date(publishedAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", { dateStyle: "short", timeStyle: "short" })
+    : "";
+  const articleId = escapeHTML(article.id);
+  const sourceIconUrl = `${new URL(article.article_url).origin}/favicon.ico`;
+  const sourceInitial = escapeHTML((article.source_name || "GNews").slice(0, 1).toUpperCase());
+  return `<article class="news-post">
+    <header class="news-post-header">
+      <span class="news-post-avatar" aria-hidden="true">
+        <span>${sourceInitial}</span>
+        <img class="news-source-avatar-image" src="${escapeHTML(sourceIconUrl)}" alt="" loading="lazy" decoding="async">
+      </span>
+      <div class="news-post-author">
+        <strong>${escapeHTML(translateText(article.interest))}</strong>
+        <span>${escapeHTML(article.source_name || "GNews")}</span>
+      </div>
+    </header>
+    <a class="news-card" href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer">
+      <div class="news-image-wrap">${mediaMarkup}</div>
+      <div class="news-copy">
+        <h4>${escapeHTML(article.title)}</h4>
+        ${article.description ? `<p>${escapeHTML(article.description)}</p>` : ""}
+        <span class="news-read-link">${isVideo ? "Voir la vidéo" : "Lire l’article"}${publishedDate ? ` · ${escapeHTML(publishedDate)}` : ""}</span>
+      </div>
+    </a>
+    <div class="news-post-content">
+      <div class="news-post-actions">
+        <button class="news-like-btn ${article.liked_by_me ? "is-liked" : ""}" type="button"
+          data-article-id="${articleId}" data-count="${article.like_count}" data-liked="${article.liked_by_me}"
+          aria-pressed="${article.liked_by_me}" aria-label="${article.liked_by_me ? "Retirer le j’aime" : "J’aime"}">
+          <span class="news-heart" aria-hidden="true">♥</span><span class="news-like-count">${article.like_count}</span>
+          <span class="news-like-label">${article.liked_by_me ? "Retirer le j’aime" : "J’aime"}</span>
+        </button>
+        <button class="news-comments-toggle" type="button" data-article-id="${articleId}"
+          data-count="${article.comment_count}" aria-expanded="false">
+          <span aria-hidden="true">◯</span><span class="news-comment-count">${article.comment_count}</span>
+          <span>Commenter</span>
+        </button>
+      </div>
+      <p class="news-post-status" role="status"></p>
+      <section class="news-comments" hidden></section>
+    </div>
+  </article>`;
+}
+
+function bindNewsPostActions(feed) {
+  feed.querySelectorAll(".news-like-btn").forEach(button => {
+    button.onclick = () => toggleNewsLike(button);
+  });
+  feed.querySelectorAll(".news-comments-toggle").forEach(button => {
+    button.onclick = () => toggleNewsComments(button);
+  });
+}
+
+async function toggleNewsLike(button) {
+  const articleId = button.dataset.articleId;
+  const post = button.closest(".news-post");
+  const status = post.querySelector(".news-post-status");
+  const wasLiked = button.dataset.liked === "true";
+  button.disabled = true;
+  status.textContent = "";
+  try {
+    const query = supabaseClient.from("news_likes");
+    const result = wasLiked
+      ? await query.delete().eq("article_id", articleId).eq("user_id", state.user.id)
+      : await query.insert({ article_id: articleId, user_id: state.user.id });
+    if (result.error) throw result.error;
+    const liked = !wasLiked;
+    const count = Math.max(0, Number(button.dataset.count) + (liked ? 1 : -1));
+    button.dataset.liked = String(liked);
+    button.dataset.count = String(count);
+    button.setAttribute("aria-pressed", String(liked));
+    button.setAttribute("aria-label", translateText(liked ? "Retirer le j’aime" : "J’aime"));
+    button.classList.toggle("is-liked", liked);
+    button.querySelector(".news-like-count").textContent = String(count);
+    button.querySelector(".news-like-label").textContent = translateText(liked ? "Retirer le j’aime" : "J’aime");
+  } catch (error) {
+    status.textContent = translateText("Impossible de modifier le j’aime sur cette actualité : ") + error.message;
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+async function toggleNewsComments(button) {
+  const post = button.closest(".news-post");
+  const panel = post.querySelector(".news-comments");
+  const isOpen = !panel.hidden;
+  panel.hidden = isOpen;
+  button.setAttribute("aria-expanded", String(!isOpen));
+  if (!isOpen && panel.dataset.loaded !== "true") {
+    await loadNewsComments(button.dataset.articleId, panel);
+  }
+}
+
+async function loadNewsComments(articleId, panel) {
+  panel.dataset.loaded = "false";
+  panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des commentaires..."))}</p>`;
+  try {
+    const { data, error } = await supabaseClient.rpc("list_news_article_comments", { p_article_id: articleId });
+    if (error) throw error;
+    const comments = await Promise.all((data || []).map(async comment => ({
+      ...comment,
+      avatarUrl: await resolveAvatarUrl(comment.avatar_url)
+    })));
+    const commentMarkup = comments.length
+      ? comments.map(comment => {
+        const name = comment.display_name || "Membre";
+        const avatarMarkup = comment.avatarUrl
+          ? `<img class="news-comment-avatar" src="${escapeHTML(comment.avatarUrl)}" alt="">`
+          : `<span class="news-comment-avatar news-avatar-initial">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+        return `<div class="news-comment">${avatarMarkup}<p><strong>${escapeHTML(name)}</strong> ${escapeHTML(comment.body)}</p></div>`;
+      }).join("")
+      : `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun commentaire pour le moment."))}</p>`;
+    panel.innerHTML = `${commentMarkup}
+      <form class="news-comment-form">
+        <input maxlength="500" placeholder="Écrire un commentaire..." required>
+        <button class="small-btn" type="submit">Envoyer</button>
+      </form>
+      <p class="news-comment-status" role="status"></p>`;
+    panel.dataset.loaded = "true";
+    translateDom(panel);
+    panel.querySelector(".news-comment-form").onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const input = form.querySelector("input");
+      const body = input.value.trim();
+      const submit = form.querySelector("button");
+      const status = panel.querySelector(".news-comment-status");
+      if (!body) return;
+      submit.disabled = true;
+      status.textContent = "";
+      try {
+        const { error: insertError } = await supabaseClient.from("news_comments").insert({
+          article_id: articleId,
+          user_id: state.user.id,
+          body
+        });
+        if (insertError) throw insertError;
+        const toggle = panel.closest(".news-post").querySelector(".news-comments-toggle");
+        const count = Number(toggle.dataset.count) + 1;
+        toggle.dataset.count = String(count);
+        toggle.querySelector(".news-comment-count").textContent = String(count);
+        await loadNewsComments(articleId, panel);
+      } catch (error) {
+        status.textContent = translateText("Impossible d’ajouter le commentaire : ") + error.message;
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+    };
+  } catch (error) {
+    panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires de cette actualité : ") + error.message)}</p>`;
+  }
+}
+
+function searchView() {
+  const isScanning = state.locationStatus === "loading";
+  const buttonLabel = isScanning ? "Localisation en cours..." : state.location ? "Actualiser le scan" : "Lancer le scan";
+  const countLabel = state.language === "en"
+    ? `${state.nearbyProfiles.length} ${state.nearbyProfiles.length === 1 ? "member" : "members"} found within 2 km.`
+    : `${state.nearbyProfiles.length} ${state.nearbyProfiles.length === 1 ? "membre trouvé" : "membres trouvés"} dans un rayon de 2 km.`;
+  const markers = state.nearbyProfiles.map(person => {
+    const angle = person.bearing * Math.PI / 180;
+    const offset = Math.min(person.distance / 40, 40);
+    const left = Math.max(8, Math.min(92, 50 + Math.sin(angle) * offset));
+    const top = Math.max(10, Math.min(90, 50 - Math.cos(angle) * offset));
+    return `<img class="map-avatar" src="${escapeHTML(personAvatar(person))}" style="left:${left}%;top:${top}%" alt="${escapeHTML(person.name)}">`;
+  }).join("");
+  return `<div class="view-title"><h2>Autour de vous</h2><span>Rayon 2 km</span></div>
+    <section class="scan-controls">
+      <button class="primary-btn" id="scan-nearby" ${isScanning ? "disabled" : ""}>${buttonLabel}</button>
+      <p class="scan-privacy">Les profils affichés sont de vrais membres ayant activé la découverte. Votre position exacte n’est jamais montrée.</p>
+      ${state.locationError ? `<p class="scan-error" role="status">${escapeHTML(state.locationError)}</p>` : ""}
+      ${state.location ? `<p class="scan-result-count" role="status">${countLabel}</p>` : `<p class="scan-empty-copy">Activez la localisation pour rechercher des profils dans un rayon de 2 km.</p>`}
+    </section>
+    <div class="scan-map">
+      ${state.location ? '<div class="user-pulse" aria-label="Votre position"></div>' : '<div class="scan-map-prompt">Votre position apparaîtra ici après autorisation.</div>'}
+      ${markers}
+    </div>
+    ${state.location ? `<div class="profile-strip">${state.nearbyProfiles.map(person => `
+        <div class="near-profile">
+          <button class="near-profile-open" type="button" data-profile-user-id="${escapeHTML(person.id)}" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
+            <img src="${escapeHTML(personAvatar(person))}" alt=""><strong>${escapeHTML(person.name)}, ${person.age}</strong><span>${formatDistance(person.distance)}</span>
+          </button>
+          <button class="small-btn friend-action" data-user-id="${escapeHTML(person.id)}" data-friendship-id="${escapeHTML(person.friendshipId || "")}" data-action="${person.friendshipStatus === "incoming" ? "accept" : "request"}" ${person.friendshipStatus === "friends" || person.friendshipStatus === "outgoing" ? "disabled" : ""}>
+            ${friendActionLabel(person.friendshipStatus)}</button></div>`).join("") || '<p class="scan-empty-copy">Aucun profil trouvé dans ce rayon.</p>'}</div>` : ""}`;
+}
+
+function clearViewedProfile() {
+  state.viewedProfile = null;
+  state.viewedProfilePosts = [];
+  state.viewedProfilePostsLoading = false;
+  state.viewedProfilePostsError = "";
+  state.viewedProfileReels = [];
+  state.viewedProfileReelsLoading = false;
+  state.viewedProfileReelsError = "";
+  state.viewedProfileTab = "posts";
+  state.viewedProfileRequestId = null;
+}
+
+function openFriendProfile(person) {
+  clearViewedProfile();
+  state.viewedProfile = person;
+  state.dashboardView = "search";
+  renderDashboardView();
+}
+
+function friendProfileView(person) {
+  const age = Number.isInteger(person.age)
+    ? `${person.age} ${state.language === "en" ? "years old" : "ans"}`
+    : "";
+  const distance = Number.isFinite(person.distance)
+    ? `${formatDistance(person.distance)} ${state.language === "en" ? translateText("away") : "de vous"}`
+    : "";
+  const interests = (person.interests || []).map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
+  return `<div class="friend-profile">
+    <div class="friend-profile-topbar">
+      <button class="friend-profile-back" id="friend-profile-back" type="button" aria-label="${escapeHTML(translateText("Retour"))}">‹</button>
+      <strong>${escapeHTML(person.name)}</strong>
+    </div>
+    <section class="instagram-profile">
+      <div class="profile-summary">
+        <div class="profile-avatar-wrap"><img id="friend-profile-avatar" src="${escapeHTML(personAvatar(person))}" alt="${escapeHTML(person.name)}"></div>
+        <div class="profile-stat"><strong id="friend-profile-photo-count">—</strong><span>publications</span></div>
+        <div class="profile-stat"><strong id="friend-profile-reel-count">—</strong><span>Réels</span></div>
+      </div>
+      <div class="profile-bio">
+        <strong id="friend-profile-name">${escapeHTML(person.name)}</strong>
+        <span class="friend-profile-age" id="friend-profile-age">${escapeHTML(age)}</span>
+        <p id="friend-profile-bio">${escapeHTML(person.bio || "Chargement du profil...")}</p>
+        <div class="profile-tags" id="friend-profile-interests">${interests}</div>
+        <p class="profile-distance" id="friend-profile-distance" ${distance ? "" : "hidden"}>${escapeHTML(distance)}</p>
+        <p class="friend-profile-info-status" id="friend-profile-info-status" role="status"></p>
+      </div>
+      <div class="friend-profile-actions">
+        ${person.friendshipStatus === "friends"
+          ? '<button class="primary-btn" id="friend-profile-message" type="button">Envoyer un message</button>'
+          : `<button class="small-btn friend-profile-friend-action" type="button" data-user-id="${escapeHTML(person.id)}" data-friendship-id="${escapeHTML(person.friendshipId || "")}" data-action="${person.friendshipStatus === "incoming" ? "accept" : "request"}" ${person.friendshipStatus === "outgoing" ? "disabled" : ""}>${friendActionLabel(person.friendshipStatus)}</button>`}
+      </div>
+      <div class="profile-tabs" role="tablist" aria-label="Publications du profil">
+        <button type="button" role="tab" data-friend-profile-tab="posts" aria-controls="friend-profile-content" aria-selected="${state.viewedProfileTab === "posts"}" class="${state.viewedProfileTab === "posts" ? "active" : ""}" aria-label="Publications">${icon("grid", 21)}</button>
+        <button type="button" role="tab" data-friend-profile-tab="reels" aria-controls="friend-profile-content" aria-selected="${state.viewedProfileTab === "reels"}" class="${state.viewedProfileTab === "reels" ? "active" : ""}" aria-label="Réels">${icon("reels", 21)}</button>
+      </div>
+      <div class="profile-content" id="friend-profile-content" role="tabpanel" aria-live="polite"></div>
+    </section>
+  </div>`;
+}
+
+function bindFriendProfileActions(view, person) {
+  view.querySelector("#friend-profile-back").onclick = () => {
+    const returnConversation = state.profileReturnConversation;
+    state.profileReturnConversation = null;
+    clearViewedProfile();
+    renderDashboardView();
+    if (returnConversation) openConversation(returnConversation.person, returnConversation.conversationId);
+  };
+  const messageButton = view.querySelector("#friend-profile-message");
+  if (messageButton) {
+    messageButton.onclick = () => openConversation({
+      id: person.id,
+      name: person.name,
+      avatarUrl: person.avatarUrl,
+      seed: person.name
+    });
+  }
+  const friendAction = view.querySelector(".friend-profile-friend-action");
+  if (friendAction) {
+    friendAction.onclick = () => {
+      if (friendAction.dataset.action === "accept") {
+        clearViewedProfile();
+        respondToFriendRequest(friendAction.dataset.friendshipId, true);
+      } else {
+        sendFriendRequest(friendAction.dataset.userId);
+      }
+    };
+  }
+  view.querySelectorAll("[data-friend-profile-tab]").forEach(button => {
+    button.onclick = () => {
+      state.viewedProfileTab = button.dataset.friendProfileTab;
+      view.querySelectorAll("[data-friend-profile-tab]").forEach(tab => {
+        const selected = tab === button;
+        tab.classList.toggle("active", selected);
+        tab.setAttribute("aria-selected", String(selected));
+      });
+      renderFriendProfileContent(view);
+    };
+  });
+}
+
+function loadFriendProfile(view, person) {
+  if (state.viewedProfileRequestId === person.id) return;
+  state.viewedProfileRequestId = person.id;
+  state.viewedProfilePostsLoading = true;
+  state.viewedProfileReelsLoading = true;
+  renderFriendProfileContent(view);
+  loadFriendProfileDetails(view, person);
+  loadFriendProfilePosts(view, person);
+  loadFriendProfileReels(view, person);
+}
+
+function isFriendProfileVisible(view, profileId) {
+  return view.isConnected && state.viewedProfile &&
+    String(state.viewedProfile.id) === String(profileId) &&
+    view.querySelector("#friend-profile-content");
+}
+
+async function loadFriendProfileDetails(view, person) {
+  try {
+    const { data, error } = await supabaseClient.rpc("get_visible_profile", { p_user_id: person.id });
+    if (error) throw error;
+    const profile = Array.isArray(data) ? data[0] : null;
+    if (!profile) throw new Error("Ce profil n’est pas disponible ou n’est pas accessible.");
+    const avatarUrl = await resolveAvatarUrl(profile.avatar_url) || personAvatar(person);
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfile = {
+      ...state.viewedProfile,
+      id: profile.user_id,
+      name: profile.display_name,
+      age: profile.age,
+      bio: profile.bio,
+      interests: profile.interests || [],
+      avatarUrl
+    };
+    view.querySelector("#friend-profile-avatar").src = avatarUrl;
+    view.querySelector("#friend-profile-name").textContent = profile.display_name;
+    view.querySelector("#friend-profile-age").textContent = Number.isInteger(profile.age)
+      ? `${profile.age} ${state.language === "en" ? "years old" : "ans"}`
+      : "";
+    view.querySelector("#friend-profile-bio").textContent = profile.bio || translateText("Aucune biographie renseignée.");
+    view.querySelector("#friend-profile-interests").innerHTML = (profile.interests || [])
+      .map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
+    const infoStatus = view.querySelector("#friend-profile-info-status");
+    infoStatus.textContent = "";
+    infoStatus.hidden = true;
+  } catch (error) {
+    if (!isFriendProfileVisible(view, person.id)) return;
+    const infoStatus = view.querySelector("#friend-profile-info-status");
+    infoStatus.className = "scan-error friend-profile-info-status";
+    infoStatus.textContent = `${translateText("Impossible de charger le profil : ")}${error.message}`;
+  }
+}
+
+async function loadFriendProfilePosts(view, person) {
+  try {
+    const { data, error } = await supabaseClient
+      .from("photo_posts")
+      .select("id, user_id, image_path, caption, created_at")
+      .eq("user_id", person.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    const posts = await Promise.all((data || []).map(async post => {
+      const { data: signedImage, error: imageError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .createSignedUrl(post.image_path, 3600);
+      if (imageError) throw imageError;
+      return { ...post, imageUrl: signedImage.signedUrl };
+    }));
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfilePosts = posts;
+    view.querySelector("#friend-profile-photo-count").textContent = String(posts.length);
+  } catch (error) {
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfilePostsError = error.message || "Erreur inconnue.";
+  } finally {
+    if (isFriendProfileVisible(view, person.id)) {
+      state.viewedProfilePostsLoading = false;
+      renderFriendProfileContent(view);
+    }
+  }
+}
+
+async function loadFriendProfileReels(view, person) {
+  try {
+    const { data, error } = await supabaseClient.rpc("list_friend_reels", {
+      p_user_id: person.id,
+      p_limit: 50
+    });
+    if (error) throw error;
+    const reels = await Promise.all((data || []).map(async reel => {
+      const { data: signedVideo, error: videoError } = await supabaseClient.storage
+        .from("munu-reels")
+        .createSignedUrl(reel.video_path, 3600);
+      if (videoError) throw videoError;
+      return {
+        ...reel,
+        videoUrl: signedVideo.signedUrl,
+        avatarUrl: await resolveAvatarUrl(reel.avatar_url)
+      };
+    }));
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfileReels = reels;
+    view.querySelector("#friend-profile-reel-count").textContent = String(reels.length);
+  } catch (error) {
+    if (!isFriendProfileVisible(view, person.id)) return;
+    state.viewedProfileReelsError = error.message || "Erreur inconnue.";
+  } finally {
+    if (isFriendProfileVisible(view, person.id)) {
+      state.viewedProfileReelsLoading = false;
+      renderFriendProfileContent(view);
+    }
+  }
+}
+
+function renderFriendProfileContent(view) {
+  const content = view.querySelector("#friend-profile-content");
+  if (!content) return;
+  if (state.viewedProfileTab === "posts") {
+    if (state.viewedProfilePostsLoading) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des photos..."))}</p>`;
+    } else if (state.viewedProfilePostsError) {
+      content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les photos : ") + state.viewedProfilePostsError)}</p>`;
+    } else if (!state.viewedProfilePosts.length) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune photo publiée pour le moment."))}</p>`;
+    } else {
+      content.innerHTML = `<div class="profile-post-grid">${state.viewedProfilePosts.map(post => `
+        <div class="profile-post-tile-wrap">
+          <button class="profile-post-tile" type="button" data-friend-post-id="${escapeHTML(post.id)}" aria-label="${escapeHTML(post.caption || "Publication photo")}">
+            <img src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Publication photo")}" loading="lazy" decoding="async">
+          </button>
+        </div>`).join("")}</div>`;
+      content.querySelectorAll("[data-friend-post-id]").forEach(button => {
+        button.onclick = () => {
+          const post = state.viewedProfilePosts.find(item => item.id === button.dataset.friendPostId);
+          if (post) openProfilePhotoPost(post);
+        };
+      });
+    }
+  } else if (state.viewedProfileReelsLoading) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des réels..."))}</p>`;
+  } else if (state.viewedProfileReelsError) {
+    content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les réels : ") + state.viewedProfileReelsError)}</p>`;
+  } else if (!state.viewedProfileReels.length) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun réel de vos amis pour le moment."))}</p>`;
+  } else {
+    content.innerHTML = `<div class="profile-own-reels">${state.viewedProfileReels.map(renderReelCard).join("")}</div>`;
+    bindReelCardActions(content);
+  }
+  translateDom(content);
+}
+
+function personAvatar(person) {
+  return person.avatarUrl || avatar(person.seed || person.name, person.bg || "d9e7db");
+}
+
+function friendActionLabel(status) {
+  if (status === "friends") return "Amis";
+  if (status === "outgoing") return "Demande envoyée";
+  if (status === "incoming") return "Accepter";
+  return "Ajouter";
+}
+
+function formatDistance(distance) {
+  if (distance < 1000) return `${Math.round(distance / 10) * 10} m`;
+  const kilometers = (distance / 1000).toFixed(1);
+  return `${state.language === "en" ? kilometers : kilometers.replace(".", ",")} km`;
+}
+
+async function updateNearbyLocation(position) {
+  state.location = {
+    latitude: position.coords.latitude,
+    longitude: position.coords.longitude,
+    accuracy: position.coords.accuracy
+  };
+  try {
+    const { error: saveLocationError } = await supabaseClient.rpc("set_my_location", {
+      p_latitude: state.location.latitude,
+      p_longitude: state.location.longitude
+    });
+    if (saveLocationError) throw saveLocationError;
+    const { data, error } = await supabaseClient.rpc("find_nearby_profiles", { p_radius_m: 2000 });
+    if (error) throw error;
+    state.nearbyProfiles = await Promise.all(data.map(async person => ({
+      id: person.id,
+      name: person.display_name,
+      age: person.age,
+      bio: person.bio,
+      interests: person.interests || [],
+      avatarUrl: await resolveAvatarUrl(person.avatar_url),
+      distance: person.distance_m,
+      bearing: person.bearing_deg,
+      friendshipId: person.friendship_id,
+      friendshipStatus: person.friendship_status
+    })));
+    state.locationStatus = "ready";
+    state.locationError = "";
+  } catch (error) {
+    nearbyLocationError({ message: error.message });
+  }
+  if (state.dashboardView === "search") renderDashboardView();
+}
+
+function nearbyLocationError(error) {
+  stopNearbyWatch();
+  state.location = null;
+  state.nearbyProfiles = [];
+  state.locationStatus = "error";
+  state.locationError = error.code === 1
+    ? "L’accès à la localisation a été refusé. Autorisez-la dans les paramètres du navigateur puis réessayez."
+    : error.code === 2
+      ? "Votre position est actuellement indisponible. Vérifiez le signal GPS ou réseau."
+      : error.code === 3
+        ? "Le délai de localisation est dépassé. Réessayez."
+        : error.message || "Impossible d’obtenir votre position. Réessayez.";
+  if (state.dashboardView === "search") renderDashboardView();
+}
+
+function scanNearby() {
+  if (!navigator.geolocation) {
+    nearbyLocationError({ code: 0 });
+    return;
+  }
+  state.locationStatus = "loading";
+  state.locationError = "";
+  renderDashboardView();
+  navigator.geolocation.getCurrentPosition(
+    position => {
+      updateNearbyLocation(position);
+      if (state.autoScan) startNearbyWatch();
+    },
+    nearbyLocationError,
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+  );
+}
+
+function startNearbyWatch() {
+  if (!state.autoScan || !state.location || state.locationWatchId !== null || !navigator.geolocation) return;
+  state.locationWatchId = navigator.geolocation.watchPosition(
+    updateNearbyLocation,
+    nearbyLocationError,
+    { enableHighAccuracy: true, maximumAge: 30000, timeout: 30000 }
+  );
+}
+
+function stopNearbyWatch() {
+  if (state.locationWatchId === null || !navigator.geolocation) return;
+  navigator.geolocation.clearWatch(state.locationWatchId);
+  state.locationWatchId = null;
+}
+
+function notificationsView() {
+  return `<div class="view-title"><h2>Notifications</h2><span>Demandes d’amis</span></div>
+    <div id="friend-requests"><p class="scan-empty-copy">Chargement des demandes...</p></div>`;
+}
+
+function notificationPreferenceKey() {
+  return `munu-notifications-${state.user.id}`;
+}
+
+function readNotificationPreferences() {
+  const key = notificationPreferenceKey();
+  return {
+    enabled: localStorage.getItem(`${key}-enabled`) === "true",
+    friendRequests: localStorage.getItem(`${key}-friend-requests`) !== "false",
+    messages: localStorage.getItem(`${key}-messages`) !== "false"
+  };
+}
+
+function saveNotificationPreferences(preferences) {
+  const key = notificationPreferenceKey();
+  localStorage.setItem(`${key}-enabled`, String(preferences.enabled));
+  localStorage.setItem(`${key}-friend-requests`, String(preferences.friendRequests));
+  localStorage.setItem(`${key}-messages`, String(preferences.messages));
+}
+
+function showSystemNotification(type) {
+  const preferences = readNotificationPreferences();
+  if (!preferences.enabled || !preferences[type] || !document.hidden || Notification.permission !== "granted") return;
+
+  const isFriendRequest = type === "friendRequests";
+  const notification = new Notification(translateText(isFriendRequest ? "Nouvelle demande d’ami" : "Nouveau message"), {
+    body: translateText(isFriendRequest ? "Vous avez reçu une nouvelle demande d’ami." : "Vous avez reçu un nouveau message."),
+    tag: `munu-${type}`
+  });
+  notification.onclick = () => {
+    window.focus();
+    if (isFriendRequest) {
+      state.dashboardView = "notifications";
+      renderDashboardView();
+    } else {
+      openMessages();
+    }
+    notification.close();
+  };
+}
+
+function startNotificationListener() {
+  if (!state.user || !supabaseClient || typeof Notification === "undefined" || !window.isSecureContext) return;
+  const preferences = readNotificationPreferences();
+  if (!preferences.enabled || Notification.permission !== "granted" || state.notificationChannel) return;
+
+  state.notificationChannel = supabaseClient
+    .channel(`munu-notifications-${state.user.id}`)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "friendships",
+      filter: `addressee_id=eq.${state.user.id}`
+    }, event => {
+      if (event.new.status === "pending") showSystemNotification("friendRequests");
+    })
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "messages"
+    }, event => {
+      if (event.new.sender_id !== state.user.id) showSystemNotification("messages");
+    })
+    .subscribe((status, error) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.error("Notification subscription failed:", error || status);
+      }
+    });
+}
+
+function stopNotificationListener() {
+  if (!state.notificationChannel || !supabaseClient) return;
+  supabaseClient.removeChannel(state.notificationChannel);
+  state.notificationChannel = null;
+}
+
+async function loadFriendRequests() {
+  const container = document.querySelector("#friend-requests");
+  if (!container) return;
+  const { data, error } = await supabaseClient.rpc("list_my_friend_requests");
+  if (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  if (!data.length) {
+    container.innerHTML = '<p class="scan-empty-copy">Aucune demande d’ami pour le moment.</p>';
+    return;
+  }
+  let requests;
+  try {
+    requests = await Promise.all(data.map(async request => ({
+      ...request,
+      avatarUrl: await resolveAvatarUrl(request.avatar_url) || avatar(request.display_name)
+    })));
+  } catch (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  container.innerHTML = requests.map(request => `
+    <div class="section-card">
+      <img src="${escapeHTML(request.avatarUrl)}" alt="${escapeHTML(request.display_name)}">
+      <div><strong>${escapeHTML(request.display_name)}</strong><span>vous a envoyé une demande d’ami</span></div>
+      <button class="small-btn accept-request" data-id="${escapeHTML(request.friendship_id)}">Accepter</button>
+    </div>`).join("");
+  container.querySelectorAll(".accept-request").forEach(button => {
+    button.onclick = () => respondToFriendRequest(button.dataset.id, true);
+  });
+}
+
+async function sendFriendRequest(profileId) {
+  const { error } = await supabaseClient.rpc("send_friend_request", { p_target_id: profileId });
+  if (error) {
+    alert(translateText("Impossible d’envoyer la demande : ") + error.message);
+    return;
+  }
+  const profile = state.nearbyProfiles.find(person => person.id === profileId);
+  if (profile) profile.friendshipStatus = "outgoing";
+  renderDashboardView();
+}
+
+async function respondToFriendRequest(friendshipId, accepted) {
+  const { error } = await supabaseClient.rpc("respond_to_friend_request", {
+    p_friendship_id: friendshipId,
+    p_accept: accepted
+  });
+  if (error) {
+    alert(translateText("Impossible de traiter cette demande : ") + error.message);
+    return;
+  }
+  const { data: friendCount, error: countError } = await supabaseClient.rpc("get_my_friend_count");
+  if (countError) {
+    alert(translateText("Impossible d’actualiser le nombre d’amis : ") + countError.message);
+    return;
+  }
+  state.friendCount = friendCount || 0;
+  if (state.dashboardView === "notifications") loadFriendRequests();
+  if (state.dashboardView === "search") scanNearby();
+  if (state.dashboardView === "profile") renderDashboardView();
+}
+
+function reelsView() {
+  return `<div class="view-title"><h2>Les Réels</h2><span>Vos amis</span></div>
+    <section class="reel-composer">
+      <h3>Publier un réel</h3>
+      <p>Vos amis acceptés peuvent voir vos réels.</p>
+      <p class="reel-upload-hint" id="reel-upload-hint" role="status" hidden></p>
+      <div class="reel-file-row">
+        <button class="reel-upload-control" id="choose-reel-video" type="button">
+          <span class="reel-upload-icon" aria-hidden="true">+</span>
+          <span id="reel-file-action">Ajouter une vidéo</span>
+        </button>
+        <span id="reel-file-name" hidden></span>
+        <input id="reel-file" type="file" accept="video/mp4,video/webm" hidden>
+      </div>
+      <div id="reel-caption-field" hidden>
+        <textarea id="reel-caption" maxlength="300" placeholder="Ajouter une légende..."></textarea>
+      </div>
+      <button class="primary-btn" id="publish-reel" type="button" disabled hidden>Partager le réel</button>
+      <p class="reel-status" id="reel-publish-status" role="status"></p>
+    </section>
+    <div class="reels-feed" id="reels-feed"><p class="scan-empty-copy">Chargement des réels...</p></div>`;
+}
+
+function bindReelComposer(view) {
+  const fileInput = view.querySelector("#reel-file");
+  const chooseButton = view.querySelector("#choose-reel-video");
+  const fileAction = view.querySelector("#reel-file-action");
+  const fileName = view.querySelector("#reel-file-name");
+  const uploadHint = view.querySelector("#reel-upload-hint");
+  const captionField = view.querySelector("#reel-caption-field");
+  const publishButton = view.querySelector("#publish-reel");
+  const captionInput = view.querySelector("#reel-caption");
+  const status = view.querySelector("#reel-publish-status");
+  let selectedFile = null;
+  let selectionVersion = 0;
+  let hintTimeout = null;
+
+  chooseButton.onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const currentSelection = ++selectionVersion;
+    selectedFile = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+    const hasFile = Boolean(selectedFile);
+    fileName.hidden = !hasFile;
+    fileName.textContent = hasFile ? selectedFile.name : "";
+    fileAction.textContent = translateText(hasFile ? "Changer la vidéo" : "Ajouter une vidéo");
+    captionField.hidden = true;
+    publishButton.hidden = true;
+    publishButton.disabled = true;
+    status.textContent = "";
+    uploadHint.hidden = true;
+    uploadHint.textContent = "";
+    if (hintTimeout) {
+      clearTimeout(hintTimeout);
+      hintTimeout = null;
+    }
+    if (!selectedFile) return;
+
+    try {
+      if (!["video/mp4", "video/webm"].includes(selectedFile.type)) {
+        throw new Error(translateText("Formats acceptés : MP4 ou WebM."));
+      }
+      if (selectedFile.size > 50 * 1024 * 1024) {
+        throw new Error(translateText("La vidéo doit faire 50 Mo maximum."));
+      }
+      const duration = await getVideoDuration(selectedFile);
+      if (currentSelection !== selectionVersion) return;
+      if (!Number.isFinite(duration) || duration < 1 || duration > 60) {
+        throw new Error(translateText("La vidéo doit durer entre 1 et 60 secondes."));
+      }
+      captionField.hidden = false;
+      publishButton.hidden = false;
+      publishButton.disabled = false;
+    } catch (error) {
+      if (currentSelection !== selectionVersion) return;
+      selectedFile = null;
+      fileInput.value = "";
+      fileName.textContent = "";
+      fileName.hidden = true;
+      fileAction.textContent = translateText("Ajouter une vidéo");
+      uploadHint.textContent = error.message;
+      uploadHint.hidden = false;
+      hintTimeout = window.setTimeout(() => {
+        uploadHint.textContent = "";
+        uploadHint.hidden = true;
+        hintTimeout = null;
+      }, 4000);
+    }
+  };
+  publishButton.onclick = async () => {
+    status.textContent = "";
+    if (!selectedFile) {
+      status.textContent = translateText("Aucune vidéo sélectionnée");
+      return;
+    }
+
+    publishButton.disabled = true;
+    publishButton.textContent = translateText("Publication en cours...");
+    try {
+      const file = selectedFile;
+      if (!["video/mp4", "video/webm"].includes(file.type)) {
+        throw new Error(translateText("Formats acceptés : MP4 ou WebM."));
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        throw new Error(translateText("La vidéo doit faire 50 Mo maximum."));
+      }
+      const duration = await getVideoDuration(file);
+      if (!Number.isFinite(duration) || duration < 1 || duration > 60) {
+        throw new Error(translateText("La vidéo doit durer entre 1 et 60 secondes."));
+      }
+      if (!supabaseClient || !state.user) {
+        throw new Error("Vous devez être connecté à Munu.");
+      }
+
+      const extension = file.type === "video/webm" ? "webm" : "mp4";
+      const path = `${state.user.id}/${createReelToken()}.${extension}`;
+      const { data: uploaded, error: uploadError } = await supabaseClient.storage
+        .from("munu-reels")
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+
+      const { error: insertError } = await supabaseClient.from("reels").insert({
+        user_id: state.user.id,
+        video_path: uploaded.path,
+        caption: captionInput.value.trim()
+      });
+      if (insertError) {
+        const { error: cleanupError } = await supabaseClient.storage
+          .from("munu-reels")
+          .remove([uploaded.path]);
+        if (cleanupError) {
+          throw new Error(`${insertError.message} — le fichier vidéo temporaire n’a pas pu être supprimé : ${cleanupError.message}`);
+        }
+        throw insertError;
+      }
+
+      showMediaExpiryNotice();
+      selectedFile = null;
+      fileInput.value = "";
+      fileName.textContent = "";
+      fileName.hidden = true;
+      fileAction.textContent = translateText("Ajouter une vidéo");
+      captionField.hidden = true;
+      publishButton.hidden = true;
+      captionInput.value = "";
+      await loadReels(view);
+    } catch (error) {
+      status.textContent = translateText("Impossible de publier ce réel : ") + error.message;
+    } finally {
+      if (publishButton.isConnected) {
+        publishButton.textContent = translateText("Partager le réel");
+        publishButton.disabled = !selectedFile;
+      }
+    }
+  };
+}
+
+function getVideoDuration(file) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    const objectUrl = URL.createObjectURL(file);
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(video.duration);
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(translateText("Impossible de lire la durée de cette vidéo.")));
+    };
+    video.src = objectUrl;
+  });
+}
+
+function createReelToken() {
+  if (!window.crypto || !window.crypto.getRandomValues) {
+    throw new Error(translateText("Votre navigateur ne prend pas en charge les téléversements sécurisés."));
+  }
+  if (typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function loadReels(view = document.querySelector("#view")) {
+  const feed = view && view.querySelector("#reels-feed");
+  if (!feed) return;
+  feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des réels..."))}</p>`;
+  if (!supabaseClient || !state.user) {
+    feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les réels : ") + "Vous devez être connecté à Munu.")}</p>`;
+    return;
+  }
+
+  try {
+    const { data, error } = await supabaseClient.rpc("list_my_reels", { p_limit: 30 });
+    if (error) throw error;
+    const reels = await Promise.all((data || []).map(async reel => {
+      const { data: signedVideo, error: videoError } = await supabaseClient.storage
+        .from("munu-reels")
+        .createSignedUrl(reel.video_path, 3600);
+      if (videoError) throw videoError;
+      return {
+        ...reel,
+        videoUrl: signedVideo.signedUrl,
+        avatarUrl: await resolveAvatarUrl(reel.avatar_url)
+      };
+    }));
+    if (!feed.isConnected) return;
+    if (!reels.length) {
+      feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun réel de vos amis pour le moment."))}</p>`;
+      return;
+    }
+    feed.innerHTML = reels.map(renderReelCard).join("");
+    translateDom(feed);
+    bindReelCardActions(feed);
+  } catch (error) {
+    if (feed.isConnected) {
+      feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les réels : ") + error.message)}</p>`;
+    }
+  }
+}
+
+function renderReelCard(reel) {
+  const name = reel.display_name || "Membre";
+  const isOwner = Boolean(state.user && typeof reel.user_id === "string" &&
+    reel.user_id.toLowerCase() === String(state.user.id).toLowerCase());
+  const avatarMarkup = reel.avatarUrl
+    ? `<img class="reel-avatar" src="${escapeHTML(reel.avatarUrl)}" alt="">`
+    : `<span class="reel-avatar reel-avatar-initial">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+  const date = new Date(reel.created_at).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", {
+    dateStyle: "short",
+    timeStyle: "short"
+  });
+  return `<article class="reel-card" data-reel-id="${escapeHTML(reel.reel_id)}"
+      data-media-kind="reel" data-media-id="${escapeHTML(reel.reel_id)}"
+      data-video-path="${escapeHTML(reel.video_path || "")}">
+      <video class="reel-video" src="${escapeHTML(reel.videoUrl)}" controls playsinline preload="metadata"></video>
+      <div class="reel-info">
+        <div class="reel-user">${avatarMarkup}<div><strong>${escapeHTML(name)}</strong><span>${escapeHTML(date)}</span></div>
+          ${isOwner ? `<div class="media-more-wrap">
+            <button class="media-more-btn" type="button" aria-label="Options du réel" aria-expanded="false">⋯</button>
+            <div class="media-more-menu" role="menu" hidden>
+              <button class="media-delete-btn" type="button" role="menuitem">Supprimer</button>
+            </div>
+          </div>` : ""}
+        </div>
+        ${reel.caption ? `<p class="reel-caption-text">${escapeHTML(reel.caption)}</p>` : ""}
+        <div class="reel-actions">
+          <button class="reel-like-btn ${reel.liked_by_me ? "is-liked" : ""}" type="button"
+            data-reel-id="${escapeHTML(reel.reel_id)}" data-count="${reel.like_count}" data-liked="${reel.liked_by_me}"
+            aria-pressed="${reel.liked_by_me}" aria-label="${reel.liked_by_me ? "Retirer le j’aime" : "J’aime"}">
+            <span class="reel-heart" aria-hidden="true">♥</span><span class="reel-like-count">${reel.like_count}</span>
+            <span class="reel-like-label">${reel.liked_by_me ? "Retirer le j’aime" : "J’aime"}</span>
+          </button>
+          <button class="reel-comments-toggle" type="button" data-reel-id="${escapeHTML(reel.reel_id)}"
+            data-count="${reel.comment_count}" aria-expanded="false">
+            <span aria-hidden="true">◯</span><span class="reel-comment-count">${reel.comment_count}</span>
+            <span>Commenter</span>
+          </button>
+        </div>
+        <p class="reel-card-status" role="status"></p>
+        <section class="reel-comments" hidden></section>
+      </div>
+    </article>`;
+}
+
+function bindReelCardActions(feed) {
+  bindMediaOverflowMenus(feed);
+  feed.querySelectorAll(".reel-like-btn").forEach(button => {
+    button.onclick = () => toggleReelLike(button);
+  });
+  feed.querySelectorAll(".reel-comments-toggle").forEach(button => {
+    button.onclick = () => toggleReelComments(button);
+  });
+}
+
+async function toggleReelLike(button) {
+  const reelId = button.dataset.reelId;
+  const card = button.closest(".reel-card");
+  const status = card.querySelector(".reel-card-status");
+  const wasLiked = button.dataset.liked === "true";
+  button.disabled = true;
+  status.textContent = "";
+  try {
+    const query = supabaseClient.from("reel_likes");
+    const result = wasLiked
+      ? await query.delete().eq("reel_id", reelId).eq("user_id", state.user.id)
+      : await query.insert({ reel_id: reelId, user_id: state.user.id });
+    if (result.error) throw result.error;
+    const liked = !wasLiked;
+    const count = Math.max(0, Number(button.dataset.count) + (liked ? 1 : -1));
+    button.dataset.liked = String(liked);
+    button.dataset.count = String(count);
+    button.setAttribute("aria-pressed", String(liked));
+    button.setAttribute("aria-label", translateText(liked ? "Retirer le j’aime" : "J’aime"));
+    button.classList.toggle("is-liked", liked);
+    button.querySelector(".reel-like-count").textContent = String(count);
+    button.querySelector(".reel-like-label").textContent = translateText(liked ? "Retirer le j’aime" : "J’aime");
+  } catch (error) {
+    status.textContent = translateText("Impossible de modifier le j’aime : ") + error.message;
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+async function toggleReelComments(button) {
+  const card = button.closest(".reel-card");
+  const panel = card.querySelector(".reel-comments");
+  const isOpen = !panel.hidden;
+  panel.hidden = isOpen;
+  button.setAttribute("aria-expanded", String(!isOpen));
+  if (!isOpen && panel.dataset.loaded !== "true") {
+    await loadReelComments(button.dataset.reelId, panel);
+  }
+}
+
+async function loadReelComments(reelId, panel) {
+  panel.dataset.loaded = "false";
+  panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des commentaires..."))}</p>`;
+  try {
+    const { data, error } = await supabaseClient.rpc("list_reel_comments", { p_reel_id: reelId });
+    if (error) throw error;
+    const comments = await Promise.all((data || []).map(async comment => ({
+      ...comment,
+      avatarUrl: await resolveAvatarUrl(comment.avatar_url)
+    })));
+    const commentMarkup = comments.length
+      ? comments.map(comment => {
+        const name = comment.display_name || "Membre";
+        const avatarMarkup = comment.avatarUrl
+          ? `<img class="reel-comment-avatar" src="${escapeHTML(comment.avatarUrl)}" alt="">`
+          : `<span class="reel-comment-avatar reel-avatar-initial">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+        return `<div class="reel-comment">${avatarMarkup}<p><strong>${escapeHTML(name)}</strong> ${escapeHTML(comment.body)}</p></div>`;
+      }).join("")
+      : `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun commentaire pour le moment."))}</p>`;
+    panel.innerHTML = `${commentMarkup}
+      <form class="reel-comment-form" data-reel-id="${escapeHTML(reelId)}">
+        <input maxlength="500" placeholder="Écrire un commentaire..." required>
+        <button class="small-btn" type="submit">Envoyer</button>
+      </form>
+      <p class="reel-comment-status" role="status"></p>`;
+    panel.dataset.loaded = "true";
+    translateDom(panel);
+    panel.querySelector(".reel-comment-form").onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const input = form.querySelector("input");
+      const body = input.value.trim();
+      const submit = form.querySelector("button");
+      const status = panel.querySelector(".reel-comment-status");
+      if (!body) return;
+      submit.disabled = true;
+      status.textContent = "";
+      try {
+        const { error: insertError } = await supabaseClient.from("reel_comments").insert({
+          reel_id: reelId,
+          user_id: state.user.id,
+          body
+        });
+        if (insertError) throw insertError;
+        const toggle = panel.closest(".reel-card").querySelector(".reel-comments-toggle");
+        const count = Number(toggle.dataset.count) + 1;
+        toggle.dataset.count = String(count);
+        toggle.querySelector(".reel-comment-count").textContent = String(count);
+        await loadReelComments(reelId, panel);
+      } catch (error) {
+        status.textContent = translateText("Impossible d’ajouter le commentaire : ") + error.message;
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+    };
+  } catch (error) {
+    panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires : ") + error.message)}</p>`;
+  }
+}
+
+function profileView() {
+  const name = escapeHTML(state.profileName);
+  const bio = escapeHTML(state.profileBio);
+  return `<div class="profile-topbar">
+      <strong>${name.toLowerCase().replace(/\s+/g, "_")}</strong>
+      <div class="profile-top-actions">
+        <button class="profile-tool-btn create-post-btn" type="button" aria-label="Publier une photo"><span aria-hidden="true">+</span></button>
+        <button class="profile-tool-btn" id="profile-settings" aria-label="Paramètres du profil">${icon("settings", 21)}</button>
+      </div>
+    </div>
+    <section class="instagram-profile">
+      <div class="profile-summary">
+        <div class="profile-avatar-wrap"><img src="${escapeHTML(profilePhoto())}" alt="Photo de ${name}"></div>
+        <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
+        <div class="profile-stat"><strong>${state.friendCount}</strong><span>amis</span></div>
+      </div>
+      <div class="profile-bio">
+        <strong>${name}, ${state.birth ? getAge(state.birth) : 26} ans</strong>
+        <p>${bio}</p>
+        <div class="profile-tags">${state.interests.slice(0,5).map(i => `<span>${escapeHTML(i)}</span>`).join("")}</div>
+      </div>
+      <div class="profile-action-row">
+        <button class="profile-edit-btn" id="edit-profile">Modifier le profil</button>
+        <button class="profile-edit-btn" id="open-profile-settings">Paramètres</button>
+      </div>
+      <button class="profile-publish-action" id="profile-publish-photo" type="button"><span aria-hidden="true">+</span> Publier une photo</button>
+      <div class="profile-highlights">
+        <button class="highlight" id="profile-my-reels" type="button"><span class="highlight-cover">${icon("reels", 21)}</span><small>Mes réels</small></button>
+        <button class="highlight" id="profile-theme"><span class="highlight-cover">${icon("settings", 21)}</span><small>Apparence</small></button>
+      </div>
+      <div class="profile-tabs" role="tablist" aria-label="Publications du profil">
+        <button type="button" role="tab" data-profile-tab="posts" aria-controls="profile-content" aria-selected="${state.profileTab === "posts"}" class="${state.profileTab === "posts" ? "active" : ""}" aria-label="Publications">${icon("grid", 21)}</button>
+        <button type="button" role="tab" data-profile-tab="reels" aria-controls="profile-content" aria-selected="${state.profileTab === "reels"}" class="${state.profileTab === "reels" ? "active" : ""}" aria-label="Réels">${icon("reels", 21)}</button>
+      </div>
+      <div class="profile-content" id="profile-content" role="tabpanel" aria-live="polite"></div>
+    </section>`;
+}
+
+function bindProfileActions(view) {
+  view.querySelector("#edit-profile").onclick = openProfileEditor;
+  view.querySelector("#profile-settings").onclick = openProfileSettings;
+  view.querySelector("#open-profile-settings").onclick = openProfileSettings;
+  view.querySelector("#profile-theme").onclick = openThemeSettings;
+  view.querySelector(".create-post-btn").onclick = () => openPhotoPostComposer(view);
+  view.querySelector("#profile-publish-photo").onclick = () => openPhotoPostComposer(view);
+  view.querySelector("#profile-my-reels").onclick = () => selectProfileTab(view, "reels", true);
+  view.querySelectorAll("[data-profile-tab]").forEach(button => {
+    button.onclick = () => selectProfileTab(view, button.dataset.profileTab);
+  });
+}
+
+function selectProfileTab(view, tab, scrollToContent = false) {
+  state.profileTab = tab;
+  view.querySelectorAll("[data-profile-tab]").forEach(button => {
+    const isActive = button.dataset.profileTab === tab;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-selected", String(isActive));
+  });
+  const content = view.querySelector("#profile-content");
+  if (content) renderProfileContent(content);
+  if (scrollToContent && content) content.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderProfileContent(content) {
+  if (state.profileTab === "posts") {
+    if (state.profilePostsLoading) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement de vos photos..."))}</p>`;
+    } else if (state.profilePostsError) {
+      content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les photos : ") + state.profilePostsError)}</p>`;
+    } else if (!state.profilePosts.length) {
+      content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune photo publiée pour le moment."))}</p>`;
+    } else {
+      content.innerHTML = `<div class="profile-post-grid">${state.profilePosts.map(post => `
+        <div class="profile-post-tile-wrap" data-media-kind="photo" data-media-id="${escapeHTML(post.id)}">
+          <button class="profile-post-tile" type="button" data-post-id="${escapeHTML(post.id)}" aria-label="${escapeHTML(post.caption || "Publication photo")}">
+            <img src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Publication photo")}" loading="lazy" decoding="async">
+          </button>
+          <div class="media-more-wrap">
+            <button class="media-more-btn" type="button" aria-label="Options de la publication" aria-expanded="false">⋯</button>
+            <div class="media-more-menu" role="menu" hidden>
+              <button class="media-delete-btn" type="button" role="menuitem">Supprimer</button>
+            </div>
+          </div>
+          <p class="media-delete-status" role="status"></p>
+        </div>`).join("")}</div>`;
+      content.querySelectorAll(".profile-post-tile").forEach(button => {
+        button.onclick = () => {
+          const post = state.profilePosts.find(item => item.id === button.dataset.postId);
+          if (post) openProfilePhotoPost(post);
+        };
+      });
+      bindMediaOverflowMenus(content);
+    }
+  } else if (state.profileReelsLoading) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement de vos réels..."))}</p>`;
+  } else if (state.profileReelsError) {
+    content.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les réels : ") + state.profileReelsError)}</p>`;
+  } else if (!state.profileReels.length) {
+    content.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Vous n’avez publié aucun réel pour le moment."))}</p>`;
+  } else {
+    content.innerHTML = `<div class="profile-own-reels">${state.profileReels.map(renderReelCard).join("")}</div>`;
+    bindReelCardActions(content);
+  }
+  translateDom(content);
+}
+
+async function loadProfilePosts(view) {
+  const content = view.querySelector("#profile-content");
+  if (!content) return;
+  state.profilePostsLoading = true;
+  state.profilePostsError = "";
+  renderProfileContent(content);
+
+  try {
+    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+    const { data, error } = await supabaseClient
+      .from("photo_posts")
+      .select("id, image_path, caption, created_at")
+      .eq("user_id", state.user.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    const profilePosts = await Promise.all((data || []).map(async post => {
+      const { data: signedImage, error: imageError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .createSignedUrl(post.image_path, 3600);
+      if (imageError) throw imageError;
+      return { ...post, imageUrl: signedImage.signedUrl };
+    }));
+    if (!view.isConnected) return;
+    state.profilePosts = profilePosts;
+    state.profilePostsLoading = false;
+    const count = view.querySelector(".profile-post-count");
+    if (count) count.textContent = String(profilePosts.length);
+    renderProfileContent(content);
+  } catch (error) {
+    if (!view.isConnected) return;
+    state.profilePostsLoading = false;
+    state.profilePostsError = error.message || "Erreur inconnue.";
+    const count = view.querySelector(".profile-post-count");
+    if (count) count.textContent = "—";
+    renderProfileContent(content);
+  }
+}
+
+async function loadProfileReels(view) {
+  const content = view.querySelector("#profile-content");
+  if (!content) return;
+  state.profileReelsLoading = true;
+  state.profileReelsError = "";
+  renderProfileContent(content);
+
+  try {
+    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+    const { data, error } = await supabaseClient.rpc("list_my_reels", { p_limit: 50 });
+    if (error) throw error;
+    const ownReels = (data || []).filter(reel =>
+      typeof reel.user_id === "string" && reel.user_id.toLowerCase() === state.user.id.toLowerCase()
+    );
+    const profileReels = await Promise.all(ownReels.map(async reel => {
+      const { data: signedVideo, error: videoError } = await supabaseClient.storage
+        .from("munu-reels")
+        .createSignedUrl(reel.video_path, 3600);
+      if (videoError) throw videoError;
+      return {
+        ...reel,
+        videoUrl: signedVideo.signedUrl,
+        avatarUrl: await resolveAvatarUrl(reel.avatar_url)
+      };
+    }));
+    if (!view.isConnected) return;
+    state.profileReels = profileReels;
+    state.profileReelsLoading = false;
+    renderProfileContent(content);
+  } catch (error) {
+    if (!view.isConnected) return;
+    state.profileReelsLoading = false;
+    state.profileReelsError = error.message || "Erreur inconnue.";
+    renderProfileContent(content);
+  }
+}
+
+function openPhotoPostComposer(view) {
+  const modal = createModal("Publier une photo", `
+    <form class="photo-post-form" id="photo-post-form">
+      <p class="photo-post-intro">Votre photo sera publiée sur votre profil.</p>
+      <label class="photo-post-picker" for="photo-post-file">
+        <span aria-hidden="true">＋</span><strong>Choisir une image</strong>
+      </label>
+      <input class="photo-post-file" id="photo-post-file" type="file" accept="image/jpeg,image/png,image/webp">
+      <div class="photo-post-preview" id="photo-post-preview" hidden>
+        <img id="photo-post-preview-image" alt="Aperçu de la photo">
+      </div>
+      <textarea id="photo-post-caption" maxlength="300" rows="3" placeholder="Légende facultative..."></textarea>
+      <p class="photo-post-error" id="photo-post-error" role="alert"></p>
+      <button class="primary-btn" id="photo-post-submit" type="submit" disabled>Publier</button>
+    </form>`);
+  const form = modal.querySelector("#photo-post-form");
+  const fileInput = form.querySelector("#photo-post-file");
+  const preview = form.querySelector("#photo-post-preview");
+  const previewImage = form.querySelector("#photo-post-preview-image");
+  const error = form.querySelector("#photo-post-error");
+  const submit = form.querySelector("#photo-post-submit");
+  let selectedFile = null;
+  let previewUrl = "";
+  const clearPreviewUrl = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = "";
+  };
+  modal.querySelector(".modal-close").addEventListener("click", clearPreviewUrl);
+  modal.addEventListener("click", event => {
+    if (event.target === modal) clearPreviewUrl();
+  });
+
+  fileInput.onchange = () => {
+    selectedFile = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+    error.textContent = "";
+    clearPreviewUrl();
+    preview.hidden = true;
+    submit.disabled = true;
+    if (!selectedFile) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(selectedFile.type)) {
+      error.textContent = translateText("Formats acceptés : JPG, PNG ou WebP.");
+      fileInput.value = "";
+      selectedFile = null;
+      return;
+    }
+    if (selectedFile.size > 5 * 1024 * 1024) {
+      error.textContent = translateText("La photo doit faire 5 Mo maximum.");
+      fileInput.value = "";
+      selectedFile = null;
+      return;
+    }
+    previewUrl = URL.createObjectURL(selectedFile);
+    previewImage.src = previewUrl;
+    preview.hidden = false;
+    submit.disabled = false;
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    error.textContent = "";
+    if (!selectedFile) {
+      error.textContent = translateText("Choisir une image");
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = translateText("Publication en cours...");
+    let uploadedPath = "";
+    try {
+      if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+      const file = selectedFile;
+      const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+      uploadedPath = `${state.user.id}/${createReelToken()}.${extension}`;
+      const { error: uploadError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .upload(uploadedPath, file, { contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+
+      const { error: insertError } = await supabaseClient.from("photo_posts").insert({
+        user_id: state.user.id,
+        image_path: uploadedPath,
+        caption: form.querySelector("#photo-post-caption").value.trim()
+      });
+      if (insertError) {
+        const { error: cleanupError } = await supabaseClient.storage
+          .from("munu-photo-posts")
+          .remove([uploadedPath]);
+        if (cleanupError) {
+          throw new Error(`${insertError.message} — le fichier photo temporaire n’a pas pu être supprimé : ${cleanupError.message}`);
+        }
+        throw insertError;
+      }
+
+      showMediaExpiryNotice();
+      modal.remove();
+      clearPreviewUrl();
+      state.profileTab = "posts";
+      selectProfileTab(view, "posts");
+      loadProfilePosts(view);
+    } catch (publishError) {
+      error.textContent = translateText("Impossible de publier la photo : ") + publishError.message;
+      submit.disabled = false;
+      submit.textContent = translateText("Publier");
+    }
+  };
+}
+
+function openProfilePhotoPost(post) {
+  const publishedAt = Date.parse(post.created_at);
+  const publishedDate = Number.isFinite(publishedAt)
+    ? new Date(publishedAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    })
+    : "";
+  createModal("Publication photo", `
+    <div class="photo-post-detail">
+      <img class="photo-post-detail-image" src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Publication photo")}">
+      ${post.caption ? `<p>${escapeHTML(post.caption)}</p>` : ""}
+      ${publishedDate ? `<small>${escapeHTML(publishedDate)}</small>` : ""}
+    </div>`);
+}
+
+function createModal(title, content) {
+  const modal = document.createElement("div");
+  const safeTitle = escapeHTML(title);
+  modal.className = "modal-backdrop";
+  modal.innerHTML = `<section class="modal profile-modal" role="dialog" aria-modal="true" aria-label="${safeTitle}">
+    <div class="modal-grip"></div>
+    <div class="modal-heading"><h2>${safeTitle}</h2><button class="modal-close" aria-label="Fermer">×</button></div>
+    ${content}
+  </section>`;
+  modal.onclick = event => { if (event.target === modal) modal.remove(); };
+  modal.querySelector(".modal-close").onclick = () => modal.remove();
+  document.body.appendChild(modal);
+  translateDom(modal);
+  return modal;
+}
+
+function openProfileEditor() {
+  const modal = createModal("Modifier le profil", `
+    <form id="profile-edit-form" class="profile-form">
+      <div class="profile-photo-editor">
+        <img id="photo-preview" src="${escapeHTML(profilePhoto())}" alt="Aperçu de la photo de profil">
+        <div class="photo-editor-controls">
+          <div class="photo-source-options">
+            <label><input type="radio" name="photoSource" value="avatar" ${state.profilePhotoType === "avatar" ? "checked" : ""}><span>Avatar</span></label>
+            <label><input type="radio" name="photoSource" value="image" ${state.profilePhotoType === "image" ? "checked" : ""}><span>Image</span></label>
+          </div>
+          <div class="photo-file-control">
+            <label class="photo-file-label" for="profile-image">Importer une image</label>
+            <input class="photo-file-input" id="profile-image" type="file" accept="image/*">
+          </div>
+          <label class="avatar-select-label">Choisir un avatar
+            <select id="profile-avatar" name="avatar">${["Lina","Milo","Aïsha","Noah","Zoe","Kenzo"].map(seed => `<option ${seed === state.profileSeed ? "selected" : ""}>${seed}</option>`).join("")}</select>
+          </label>
+          <small class="photo-help">Images JPG, PNG ou autre format image (5 Mo maximum).</small>
+        </div>
+      </div>
+      <p class="photo-error" id="photo-error" role="alert"></p>
+      <label>Prénom<input name="name" maxlength="30" required value="${escapeHTML(state.profileName)}"></label>
+      <label>Bio<textarea name="bio" maxlength="150" rows="3">${escapeHTML(state.profileBio)}</textarea></label>
+      <button class="primary-btn" type="submit">Enregistrer les modifications</button>
+    </form>`);
+  const form = modal.querySelector("#profile-edit-form");
+  const fileInput = form.querySelector("#profile-image");
+  const avatarSelect = form.querySelector("#profile-avatar");
+  const preview = form.querySelector("#photo-preview");
+  const error = form.querySelector("#photo-error");
+  let photoSource = state.profilePhotoType;
+  let imageData = state.profileImageData;
+  const updatePhotoPreview = () => {
+    const isImage = photoSource === "image";
+    fileInput.disabled = !isImage;
+    avatarSelect.disabled = isImage;
+    preview.src = isImage && imageData ? imageData : avatar(avatarSelect.value, "d7ef75");
+  };
+  form.querySelectorAll('input[name="photoSource"]').forEach(input => {
+    input.onchange = () => {
+      photoSource = input.value;
+      error.textContent = "";
+      updatePhotoPreview();
+    };
+  });
+  avatarSelect.onchange = () => {
+    photoSource = "avatar";
+    form.querySelector('input[name="photoSource"][value="avatar"]').checked = true;
+    error.textContent = "";
+    updatePhotoPreview();
+  };
+  fileInput.onchange = () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      error.textContent = translateText("Choisissez un fichier image valide.");
+      fileInput.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      error.textContent = translateText("L’image doit faire 5 Mo maximum.");
+      fileInput.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        error.textContent = translateText("Impossible de lire cette image. Réessayez.");
+        return;
+      }
+      imageData = reader.result;
+      photoSource = "image";
+      form.querySelector('input[name="photoSource"][value="image"]').checked = true;
+      error.textContent = "";
+      updatePhotoPreview();
+    };
+    reader.onerror = () => {
+      error.textContent = translateText("Impossible de lire cette image. Réessayez.");
+    };
+    reader.readAsDataURL(file);
+  };
+  updatePhotoPreview();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (photoSource === "image" && !imageData) {
+      error.textContent = translateText("Importez une image avant d’enregistrer.");
+      fileInput.focus();
+      return;
+    }
+    state.profileName = form.elements.name.value.trim();
+    state.profileBio = form.elements.bio.value.trim();
+    state.profileSeed = form.elements.avatar.value;
+    state.profilePhotoType = photoSource;
+    state.profileImageData = photoSource === "image" ? imageData : "";
+    try {
+      await saveProfileToSupabase();
+      modal.remove();
+      renderDashboardView();
+    } catch (saveError) {
+      error.textContent = saveError.message || "Impossible d’enregistrer le profil.";
+    }
+  };
+}
+
+function openProfileSettings() {
+  const modal = createModal("Paramètres du profil", `
+    <div class="settings-list">
+      <button class="settings-theme-link" id="settings-photo">${icon("profile", 20)}<span><strong>Photo de profil</strong><small>Importer une image ou choisir un avatar</small></span><span>›</span></button>
+      <label class="setting-row"><span><strong>Visibilité du profil</strong><small>Choisissez qui peut voir votre profil</small></span>
+        <select id="profile-visibility">
+          ${getAge(state.birth) < 18 ? '<option value="under_18">Moins de 18 ans</option>' : ""}
+          <option value="friends">Amis</option><option value="everyone">Tout le monde</option>
+        </select>
+      </label>
+      <label class="setting-row"><span><strong>Scan automatique</strong><small>Actualiser la recherche lorsque votre position change</small></span>
+        <input id="auto-scan" type="checkbox" class="settings-switch"></label>
+      <label class="setting-row"><span><strong>Messages</strong><small>Autoriser les demandes de message</small></span>
+        <input id="allow-messages" type="checkbox" class="settings-switch"></label>
+      <button class="settings-theme-link" id="settings-notifications">${icon("bell", 20)}<span><strong>Notifications</strong><small>Choisir les alertes du navigateur</small></span><span>›</span></button>
+      <button class="settings-theme-link" id="settings-language">${icon("globe", 20)}<span><strong>Langue</strong><small>Choisir la langue d’utilisation de l’application</small></span><span>›</span></button>
+      <button class="settings-theme-link" id="settings-theme">${icon("settings", 20)}<span><strong>Apparence et thème</strong><small>Choisir le thème de l’application</small></span><span>›</span></button>
+      <button class="settings-theme-link" id="settings-discussions">${icon("chat", 20)}<span><strong>Discussions</strong><small>Personnaliser le fond d’écran de chaque discussion</small></span><span>›</span></button>
+      <button class="settings-theme-link" id="settings-about">${icon("info", 20)}<span><strong>À propos de Munu</strong><small>Version, mentions légales et confidentialité</small></span><span>›</span></button>
+      <button class="settings-theme-link" id="settings-signout"><span><strong>Se déconnecter</strong><small>Fermer cette session Munu</small></span><span>›</span></button>
+    </div>`);
+  const visibility = modal.querySelector("#profile-visibility");
+  visibility.value = state.profileVisibility;
+  visibility.onchange = async () => {
+    state.profileVisibility = visibility.value;
+    try {
+      await saveProfileToSupabase();
+    } catch (error) {
+      alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    }
+  };
+  const scan = modal.querySelector("#auto-scan");
+  scan.checked = state.autoScan;
+  scan.onchange = () => {
+    state.autoScan = scan.checked;
+    localStorage.setItem("munu-auto-scan", String(state.autoScan));
+    if (scan.checked) startNearbyWatch();
+    else stopNearbyWatch();
+    saveProfileToSupabase().catch(error => {
+      alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    });
+  };
+  const messages = modal.querySelector("#allow-messages");
+  messages.checked = state.allowMessages;
+  messages.onchange = async () => {
+    state.allowMessages = messages.checked;
+    try {
+      await saveProfileToSupabase();
+    } catch (error) {
+      alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    }
+  };
+  modal.querySelector("#settings-photo").onclick = () => {
+    modal.remove();
+    openProfileEditor();
+  };
+  modal.querySelector("#settings-notifications").onclick = () => {
+    modal.remove();
+    openNotificationSettings();
+  };
+  modal.querySelector("#settings-language").onclick = () => {
+    modal.remove();
+    openLanguageSettings(false);
+  };
+  modal.querySelector("#settings-theme").onclick = () => {
+    modal.remove();
+    openThemeSettings();
+  };
+  modal.querySelector("#settings-discussions").onclick = () => {
+    modal.remove();
+    openDiscussionSettings();
+  };
+  modal.querySelector("#settings-about").onclick = () => {
+    modal.remove();
+    openAbout();
+  };
+  modal.querySelector("#settings-signout").onclick = async () => {
+    modal.remove();
+    await signOut();
+  };
+}
+
+function openNotificationSettings() {
+  let preferences;
+  try {
+    preferences = readNotificationPreferences();
+  } catch (error) {
+    alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    return;
+  }
+  const notificationSupported = typeof Notification !== "undefined";
+  const permissionGranted = notificationSupported && Notification.permission === "granted";
+  const secureContext = window.isSecureContext;
+  const permissionMessage = !notificationSupported
+    ? "Ce navigateur ne prend pas en charge les notifications système."
+    : !secureContext
+      ? "Ouvre Munu en HTTPS (ou sur localhost) pour autoriser les notifications."
+      : Notification.permission === "granted"
+        ? "Notifications autorisées."
+        : Notification.permission === "denied"
+          ? "Les notifications sont bloquées dans les paramètres de votre navigateur."
+          : "Cliquez pour demander l’autorisation au navigateur.";
+  const permissionButtonLabel = !notificationSupported
+    ? "Navigateur incompatible"
+    : !secureContext
+      ? "Connexion sécurisée requise"
+      : Notification.permission === "granted"
+        ? "Notifications déjà autorisées"
+        : Notification.permission === "denied"
+          ? "Autorisation bloquée dans le navigateur"
+          : "Autoriser les notifications";
+  const modal = createModal("Paramètres des notifications", `
+    <p class="notification-settings-description">Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.</p>
+    <div class="settings-list notification-settings-list">
+      <div class="notification-permission">
+        <span id="notification-permission-status" role="status">${permissionMessage}</span>
+        <button class="small-btn" id="request-notification-permission" type="button" ${!notificationSupported || !secureContext || Notification.permission !== "default" ? "disabled" : ""}>${permissionButtonLabel}</button>
+      </div>
+      <label class="setting-row"><span><strong>Activer les alertes</strong><small>Munu doit rester ouvert pour recevoir ces alertes.</small></span>
+        <input id="notifications-enabled" type="checkbox" class="settings-switch" ${preferences.enabled ? "checked" : ""} ${permissionGranted ? "" : "disabled"}></label>
+      <label class="setting-row"><span><strong>Demandes d’amis</strong><small>Recevoir une alerte pour les nouvelles demandes d’amis.</small></span>
+        <input id="notify-friend-requests" type="checkbox" class="settings-switch" ${preferences.friendRequests ? "checked" : ""} ${preferences.enabled ? "" : "disabled"}></label>
+      <label class="setting-row"><span><strong>Messages</strong><small>Recevoir une alerte pour les nouveaux messages.</small></span>
+        <input id="notify-messages" type="checkbox" class="settings-switch" ${preferences.messages ? "checked" : ""} ${preferences.enabled ? "" : "disabled"}></label>
+    </div>`);
+  const enabled = modal.querySelector("#notifications-enabled");
+  const friendRequests = modal.querySelector("#notify-friend-requests");
+  const messages = modal.querySelector("#notify-messages");
+  const updatePreferences = () => {
+    preferences = {
+      enabled: enabled.checked,
+      friendRequests: friendRequests.checked,
+      messages: messages.checked
+    };
+    try {
+      saveNotificationPreferences(preferences);
+      friendRequests.disabled = !preferences.enabled;
+      messages.disabled = !preferences.enabled;
+      if (preferences.enabled) startNotificationListener();
+      else stopNotificationListener();
+    } catch (error) {
+      alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
+    }
+  };
+  enabled.onchange = updatePreferences;
+  friendRequests.onchange = updatePreferences;
+  messages.onchange = updatePreferences;
+  modal.querySelector("#request-notification-permission").onclick = async event => {
+    const button = event.currentTarget;
+    const status = modal.querySelector("#notification-permission-status");
+    button.disabled = true;
+    try {
+      const permission = await Notification.requestPermission();
+      status.textContent = translateText(permission === "granted"
+        ? "Notifications autorisées."
+        : permission === "denied"
+          ? "Les notifications sont bloquées dans les paramètres de votre navigateur."
+          : "Cliquez pour demander l’autorisation au navigateur.");
+      button.textContent = translateText(permission === "granted"
+        ? "Notifications déjà autorisées"
+        : permission === "denied"
+          ? "Autorisation bloquée dans le navigateur"
+          : "Autoriser les notifications");
+      button.disabled = permission !== "default";
+      if (permission === "granted") {
+        enabled.disabled = false;
+        enabled.checked = true;
+        updatePreferences();
+      }
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  };
+}
+
+async function signOut() {
+  stopNearbyWatch();
+  stopNotificationListener();
+  if (state.activeChatChannel) {
+    supabaseClient.removeChannel(state.activeChatChannel);
+    state.activeChatChannel = null;
+  }
+  if (state.user) {
+    const { error: locationError } = await supabaseClient.rpc("clear_my_location");
+    if (locationError) alert(translateText("Impossible d’effacer votre position : ") + locationError.message);
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) {
+      alert(translateText("Impossible de fermer la session : ") + error.message);
+      return;
+    }
+  }
+  state.user = null;
+  state.location = null;
+  state.nearbyProfiles = [];
+  state.gender = "";
+  state.birth = "";
+  state.interests = [];
+  state.visibility = "Tous";
+  state.profilePhotoType = "avatar";
+  state.profileImageData = "";
+  state.profileAvatarPath = "";
+  state.profileVisibility = "everyone";
+  state.friendCount = 0;
+  state.profilePosts = [];
+  state.profilePostsLoading = false;
+  state.profilePostsError = "";
+  state.profileReels = [];
+  state.profileReelsLoading = false;
+  state.profileReelsError = "";
+  state.allowMessages = true;
+  state.profileName = "Lina";
+  state.profileBio = "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿";
+  landing();
+}
+
+function openLanguageSettings(firstUse) {
+  const modal = createModal(firstUse ? "Choisissez votre langue" : "Langue", `
+    <p class="language-prompt-description">Choisissez une langue pour Munu.</p>
+    <div class="language-options">
+      <button class="language-choice ${state.language === "fr" ? "selected" : ""}" data-language="fr">
+        <strong>Français</strong><span>Continuer en français</span>
+      </button>
+      <button class="language-choice ${state.language === "en" ? "selected" : ""}" data-language="en">
+        <strong>English</strong><span>Continue in English</span>
+      </button>
+    </div>
+    <p class="language-prompt-note">Vous pourrez la modifier plus tard dans les paramètres.</p>`);
+  if (firstUse) {
+    modal.classList.add("language-first-use");
+    modal.querySelector(".modal-close").remove();
+    modal.onclick = () => {};
+  }
+  modal.querySelectorAll(".language-choice").forEach(button => button.onclick = () => {
+    state.language = button.dataset.language;
+    state.languagePromptPending = false;
+    localStorage.setItem("munu-language", state.language);
+    applyLanguageMetadata();
+    modal.remove();
+    if (firstUse) {
+      landing();
+    } else {
+      dashboard();
+      openProfileSettings();
+    }
+  });
+}
+
+function applyLanguageMetadata() {
+  document.documentElement.lang = state.language;
+  document.title = translateText("Munu - Rencontre proche de chez toi");
+}
+
+function openAbout() {
+  createModal("À propos de Munu", `
+    <header class="about-brand">
+      <div class="brand-mark"><img src="image_89973a80.png" alt=""></div>
+      <div><h3>Munu</h3><span>Version 1.0.0</span></div>
+    </header>
+    <p class="about-tagline">Munu — Rencontrez de vraies personnes autour de vous, partagez et échangez en toute simplicité.</p>
+    <p class="about-credit"><strong>Conçu et développé par :</strong><br>ANTONIO Brando Daryl<br>À Pointe-Noire, République du Congo</p>
+    <p class="about-contact"><strong>E-mail de contact et support :</strong><br><a href="mailto:contact@munu-app.com">contact@munu-app.com</a></p>
+    <details class="legal-section">
+      <summary>Mentions légales</summary>
+      <div class="legal-copy">
+        <p><strong>Éditeur :</strong> Munu, conçu et développé par ANTONIO Brando Daryl, à Pointe-Noire, République du Congo.</p>
+        <p><strong>Contact :</strong> <a href="mailto:contact@munu-app.com">contact@munu-app.com</a>.</p>
+        <p><strong>Hébergement :</strong> l’hébergeur n’est pas défini dans cette maquette et devra être renseigné avant sa mise en ligne publique.</p>
+        <p><strong>Propriété intellectuelle :</strong> les éléments propres à Munu sont protégés. Les contenus tiers restent soumis à leurs licences respectives.</p>
+      </div>
+    </details>
+    <details class="legal-section">
+      <summary>Conditions d’utilisation</summary>
+      <div class="legal-copy">
+        <p><strong>Âge minimum :</strong> l’inscription est réservée aux personnes âgées d’au moins 15 ans. En créant un compte, l’utilisateur confirme que sa date de naissance est exacte.</p>
+        <p>Les membres de moins de 18 ans peuvent choisir une visibilité limitée aux autres mineurs ou ouverte à tous. Chacun doit respecter ce choix et ne pas chercher à contourner les protections d’âge.</p>
+        <ul>
+          <li>Respecter les autres : harcèlement, menaces, discrimination, usurpation d’identité et contenus illégaux sont interdits.</li>
+          <li>Ne publier que des photos, vidéos et informations que l’on est autorisé à partager; respecter la vie privée et le consentement des personnes représentées.</li>
+          <li>Ne pas publier son adresse exacte, ses coordonnées sensibles ou celles d’une autre personne.</li>
+          <li>Utiliser les outils de signalement et contacter le support en cas de problème.</li>
+        </ul>
+        <p>Munu peut retirer un contenu ou suspendre un accès en cas d’abus, sous réserve des règles applicables. Ces conditions devront être adaptées au service final et à son droit applicable.</p>
+      </div>
+    </details>
+    <details class="legal-section">
+      <summary>Politique de confidentialité</summary>
+      <div class="legal-copy">
+        <p><strong>Données concernées :</strong> selon les fonctions activées, Munu peut traiter le prénom, le genre, la date de naissance, les centres d’intérêt, les coordonnées de compte, la photo ou l’avatar, les publications, les messages, les préférences et la position nécessaire à la recherche de proximité.</p>
+        <p><strong>Utilisation :</strong> ces données servent à créer et afficher le profil, proposer des personnes dans un rayon pouvant aller jusqu’à 2 km, permettre les échanges, gérer les préférences et protéger la communauté. La géolocalisation doit être demandée avec autorisation; la position exacte ne doit pas être affichée publiquement.</p>
+        <p><strong>Mineurs :</strong> l’âge minimum est de 15 ans. Les paramètres de visibilité des 15–17 ans doivent être respectés. Munu ne doit pas utiliser leurs données à des fins de publicité ciblée.</p>
+        <p><strong>Durée et droits :</strong> dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à <a href="mailto:contact@munu-app.com">contact@munu-app.com</a>.</p>
+        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
+        <p><strong>Actualités :</strong> les titres, extraits et images sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis aux sources d’actualité via Supabase (GNews, ou le flux RSS de RFI pour la musique en français); aucun identifiant de compte, message ou position n’est inclus. Les articles s’ouvrent sur leur source originale.</p>
+      </div>
+    </details>
+    <p class="legal-draft-notice">Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.</p>
+    <p class="about-copyright">© 2026 Munu app. Tous droits réservés.</p>
+  `);
+}
+
+async function openDiscussionSettings() {
+  const modal = createModal("Discussions", `
+    <p class="theme-description">Choisissez un fond d’écran différent pour chaque conversation.</p>
+    <div class="discussion-settings-list" id="discussion-settings-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>`);
+  const container = modal.querySelector("#discussion-settings-list");
+  const { data, error } = await supabaseClient.rpc("list_my_conversations");
+  if (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  if (!data.length) {
+    container.innerHTML = '<p class="scan-empty-copy">Vos discussions avec vos amis apparaîtront ici.</p>';
+    return;
+  }
+  let conversations;
+  try {
+    conversations = await Promise.all(data.map(async conversation => ({
+      ...conversation,
+      avatarUrl: await resolveAvatarUrl(conversation.avatar_url) || avatar(conversation.display_name)
+    })));
+  } catch (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  container.innerHTML = conversations.map((person, index) => {
+    const wallpaperId = state.conversationWallpapers[person.display_name] || "classic";
+    const wallpaper = wallpaperOptions.find(option => option.id === wallpaperId) || wallpaperOptions[0];
+    return `<div class="discussion-setting-row">
+      <img src="${escapeHTML(person.avatarUrl)}" alt="">
+      <span><strong>${escapeHTML(person.display_name)}</strong><small>Fond : ${wallpaper.name}</small></span>
+      <button class="small-btn" data-discussion="${index}">Modifier</button>
+    </div>`;
+  }).join("");
+  container.querySelectorAll("[data-discussion]").forEach(button => button.onclick = () => {
+    const person = conversations[Number(button.dataset.discussion)];
+    modal.remove();
+    openConversation({
+      id: person.other_user_id,
+      name: person.display_name,
+      avatarUrl: person.avatarUrl,
+      seed: person.display_name
+    }, person.conversation_id);
+  });
+}
+
+async function openConversation(person, conversationId = null) {
+  if (!conversationId) {
+    const { data, error } = await supabaseClient.rpc("get_or_create_conversation", {
+      p_target_id: person.id
+    });
+    if (error) {
+      alert(translateText("Impossible d’ouvrir cette discussion : ") + error.message);
+      return;
+    }
+    conversationId = data;
+  }
+  const wallpaperId = state.conversationWallpapers[person.name] || "classic";
+  const modal = createModal(person.name, `
+    <button class="conversation-contact chat-profile-link" type="button" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
+      <img src="${escapeHTML(personAvatar(person))}" alt="">
+      <span><strong>${escapeHTML(person.name)}</strong><small>Messages privés</small></span>
+    </button>
+    <div class="wallpaper-control">
+      <strong>Fond d’écran</strong>
+      <div class="wallpaper-choices" role="group" aria-label="Choisir le fond d’écran de la discussion avec ${escapeHTML(person.name)}">
+        ${wallpaperOptions.map(option => `
+          <button class="wallpaper-choice wallpaper-${option.id} ${wallpaperId === option.id ? "selected" : ""}"
+            data-wallpaper="${option.id}" aria-label="${option.name}" aria-pressed="${wallpaperId === option.id}" title="${option.name}"></button>
+        `).join("")}
+      </div>
+    </div>
+    <div class="message-thread wallpaper-${wallpaperId}" id="message-thread"><p class="scan-empty-copy">Chargement des messages...</p></div>
+    <form class="chat-compose" id="chat-compose">
+      <input id="chat-message" maxlength="4000" placeholder="Écrire un message..." required>
+      <button class="chat-send-btn" type="submit" aria-label="Envoyer le message" title="Envoyer le message">${icon("plane", 20)}</button>
+    </form>`);
+  modal.classList.add("chat-fullscreen");
+  modal.querySelector(".modal").classList.add("chat-modal");
+  modal.querySelector(".modal-grip").remove();
+  const header = modal.querySelector(".modal-heading");
+  header.classList.add("chat-header");
+  header.querySelector("h2").remove();
+  header.insertBefore(modal.querySelector(".conversation-contact"), header.querySelector(".modal-close"));
+  document.body.classList.add("chat-open");
+  const thread = modal.querySelector(".message-thread");
+  modal.querySelectorAll(".wallpaper-choice").forEach(button => button.onclick = () => {
+    const selected = button.dataset.wallpaper;
+    state.conversationWallpapers[person.name] = selected;
+    thread.className = `message-thread wallpaper-${selected}`;
+    modal.querySelectorAll(".wallpaper-choice").forEach(option => {
+      const isSelected = option.dataset.wallpaper === selected;
+      option.classList.toggle("selected", isSelected);
+      option.setAttribute("aria-pressed", String(isSelected));
+    });
+  });
+  const closeChat = () => {
+    document.body.classList.remove("chat-open");
+    if (state.activeChatChannel) {
+      supabaseClient.removeChannel(state.activeChatChannel);
+      state.activeChatChannel = null;
+    }
+  };
+  modal.querySelector(".chat-profile-link").onclick = () => {
+    const nearbyProfile = state.nearbyProfiles.find(profile => String(profile.id) === String(person.id));
+    const profile = {
+      ...(nearbyProfile || {}),
+      id: person.id,
+      name: person.name,
+      avatarUrl: person.avatarUrl || (nearbyProfile && nearbyProfile.avatarUrl) || personAvatar(person),
+      seed: person.name,
+      friendshipStatus: "friends",
+      interests: nearbyProfile ? nearbyProfile.interests : []
+    };
+    state.profileReturnConversation = {
+      person: {
+        id: person.id,
+        name: person.name,
+        avatarUrl: personAvatar(person),
+        seed: person.name
+      },
+      conversationId
+    };
+    closeChat();
+    modal.remove();
+    openFriendProfile(profile);
+  };
+  modal.querySelector(".modal-close").addEventListener("click", closeChat);
+  modal.addEventListener("click", event => { if (event.target === modal) closeChat(); });
+  modal.querySelector("#chat-compose").onsubmit = async event => {
+    event.preventDefault();
+    const input = modal.querySelector("#chat-message");
+    const body = input.value.trim();
+    if (!body) return;
+    const { error } = await supabaseClient.from("messages").insert({
+      conversation_id: conversationId,
+      sender_id: state.user.id,
+      body
+    });
+    if (error) {
+      alert(translateText("Message non envoyé : ") + error.message);
+      return;
+    }
+    input.value = "";
+    await loadConversationMessages(conversationId, thread);
+  };
+  await loadConversationMessages(conversationId, thread);
+  if (!modal.isConnected) return;
+  state.activeChatChannel = supabaseClient
+    .channel(`munu-chat-${conversationId}`)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "messages",
+      filter: `conversation_id=eq.${conversationId}`
+    }, () => loadConversationMessages(conversationId, thread))
+    .subscribe();
+}
+
+async function loadConversationMessages(conversationId, container) {
+  const { data, error } = await supabaseClient.from("messages")
+    .select("id, sender_id, body, created_at")
+    .eq("conversation_id", conversationId)
+    .order("created_at", { ascending: true });
+  if (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  container.innerHTML = data.map(message => `
+    <div class="message-bubble ${message.sender_id === state.user.id ? "outgoing" : "incoming"}">
+      ${escapeHTML(message.body)}
+      <small>${new Date(message.created_at).toLocaleTimeString(state.language === "en" ? "en" : "fr", { hour: "2-digit", minute: "2-digit" })}</small>
+    </div>`).join("") || '<p class="scan-empty-copy">Aucun message. Envoyez le premier !</p>';
+  container.scrollTop = container.scrollHeight;
+}
+
+function openThemeSettings() {
+  const modal = createModal("Apparence", `
+    <p class="theme-description">Personnalisez l’apparence de Munu sur cet appareil.</p>
+    <div class="theme-options">
+      <button class="theme-option" data-theme-choice="light"><span class="theme-preview theme-preview-light"></span><strong>Clair</strong><span class="theme-radio"></span></button>
+      <button class="theme-option" data-theme-choice="dark"><span class="theme-preview theme-preview-dark"></span><strong>Sombre</strong><span class="theme-radio"></span></button>
+    </div>`);
+  const setSelected = () => modal.querySelectorAll(".theme-option").forEach(button => {
+    button.classList.toggle("selected", button.dataset.themeChoice === state.theme);
+  });
+  modal.querySelectorAll(".theme-option").forEach(button => button.onclick = () => {
+    state.theme = button.dataset.themeChoice;
+    applyTheme();
+    setSelected();
+  });
+  setSelected();
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme;
+}
+
+async function openMessages() {
+  const modal = createModal("Messages", '<div id="conversation-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>');
+  const container = modal.querySelector("#conversation-list");
+  const { data, error } = await supabaseClient.rpc("list_my_conversations");
+  if (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  if (!data.length) {
+    container.innerHTML = '<p class="scan-empty-copy">Ajoutez un ami et acceptez sa demande pour commencer à discuter.</p>';
+    return;
+  }
+  let conversations;
+  try {
+    conversations = await Promise.all(data.map(async conversation => ({
+      ...conversation,
+      avatarUrl: await resolveAvatarUrl(conversation.avatar_url) || avatar(conversation.display_name)
+    })));
+  } catch (avatarError) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(avatarError.message)}</p>`;
+    return;
+  }
+  container.innerHTML = conversations.map(conversation => `
+    <button class="chat-row" data-conversation="${escapeHTML(conversation.conversation_id)}" data-user="${escapeHTML(conversation.other_user_id)}">
+      <img src="${escapeHTML(conversation.avatarUrl)}" alt="">
+      <span class="chat-row-copy"><strong>${escapeHTML(conversation.display_name)}</strong><span>${escapeHTML(conversation.last_message || "Démarrer la conversation")}</span></span><span>›</span>
+    </button>`).join("");
+  container.querySelectorAll("[data-conversation]").forEach(button => button.onclick = () => {
+    const person = conversations.find(item => item.conversation_id === button.dataset.conversation);
+    modal.remove();
+    openConversation({
+      id: person.other_user_id,
+      name: person.display_name,
+      avatarUrl: person.avatarUrl,
+      seed: person.display_name
+    }, person.conversation_id);
+  });
+}
+
+async function initializeMunu() {
+  applyLanguageMetadata();
+  if (!supabaseClient) {
+    landing();
+    return;
+  }
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    state.user = session ? session.user : null;
+    if (event === "SIGNED_OUT") landing();
+  });
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) {
+    landing();
+    alert(translateText("Impossible de vérifier la session : ") + error.message);
+    return;
+  }
+  if (!data.session) {
+    landing();
+    return;
+  }
+  state.user = data.session.user;
+  try {
+    try {
+      await loadProfileFromSupabase();
+      dashboard();
+    } catch (loadError) {
+      if (loadError.code !== "PGRST116" || !loadSignupMetadata(state.user)) throw loadError;
+      await saveProfileToSupabase();
+      dashboard();
+    }
+  } catch (loadError) {
+    state.user = null;
+    landing();
+    alert(translateText("Impossible de charger votre profil : ") + loadError.message);
+  }
+}
+
+initializeMunu();
