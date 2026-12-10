@@ -212,9 +212,12 @@ button { cursor: pointer; }
 .news-image { width: 100%; height: 100%; object-fit: cover; display: block; }
 .news-image-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: #fff; font-size: 12px; }
 .news-image-placeholder[hidden] { display: none; }
-/* Vidéo YouTube */
-.news-video-wrap { position: relative; }
-.news-video-link { display: block; width: 100%; height: 100%; position: relative; }
+.news-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
 .news-video-badge {
   position: absolute;
   bottom: 8px;

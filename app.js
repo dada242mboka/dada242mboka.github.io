@@ -1256,14 +1256,15 @@ function renderNewsSections(articles) {
 
 function renderNewsArticle(article) {
   const isVideo = article.media_type === "video" && article.video_id;
+  const isYouTube = isVideo && article.video_provider === "youtube";
   const mediaMarkup = isVideo
-    ? `<div class="news-video-wrap">
-         <a href="${escapeHTML(article.article_url)}" target="_blank" rel="noopener noreferrer" class="news-video-link">
-           <img class="news-image" src="${escapeHTML(article.image_url)}" alt="${escapeHTML(article.title || "Vidéo")}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
-           <div class="news-video-badge">YouTube</div>
-           <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>
-         </a>
-       </div>`
+    ? (isYouTube
+        ? `<div class="news-video-wrap">
+             <iframe class="news-iframe" src="https://www.youtube-nocookie.com/embed/${escapeHTML(article.video_id)}?autoplay=0&mute=1&controls=1&rel=0" title="${escapeHTML(article.title || "Vidéo")}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+           </div>`
+        : `<div class="news-video-wrap">
+             <iframe class="news-iframe" src="${escapeHTML(article.embed_url || article.article_url)}" title="${escapeHTML(article.title || "Vidéo")}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+           </div>`)
     : article.image_url
       ? `<img class="news-image" src="${escapeHTML(article.image_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
          <div class="news-image-placeholder" hidden>${escapeHTML(translateText("Image indisponible"))}</div>`
