@@ -1,5 +1,9 @@
 const app = document.querySelector("#app");
 const supabaseClient = window.munuSupabase || null;
+const nativeLocationBridge = window.munuNative || null;
+const isNativeMunuApp = Boolean(nativeLocationBridge && nativeLocationBridge.isNative);
+const BACKGROUND_LOCATION_HEARTBEAT_MS = 4 * 60 * 1000;
+const BACKGROUND_LOCATION_MOVE_THRESHOLD_METERS = 50;
 let mediaExpiryToastTimer = null;
 let mediaExpiryToast = null;
 
@@ -50,6 +54,7 @@ const state = {
   autoScan: localStorage.getItem("munu-auto-scan") !== "false",
   allowMessages: true,
   theme: "light",
+  includeHomeAreaProfiles: false,
   conversationWallpapers: Object.create(null),
   activeConversationId: null,
   location: null,
@@ -57,6 +62,12 @@ const state = {
   locationError: "",
   nearbyProfiles: [],
   locationWatchId: null,
+  backgroundLocationEnabled: false,
+  backgroundLocationStatusMessage: "",
+  backgroundLocationWatcherId: null,
+  backgroundLocationStartPromise: null,
+  backgroundLocationLastSyncAt: 0,
+  backgroundLocationLastSyncedPosition: null,
   activeChatChannel: null,
   notificationChannel: null,
   notificationHistoryRequestId: 0,
@@ -187,11 +198,46 @@ const englishText = {
   "Les profils affichés sont de vrais membres ayant activé la découverte. Votre position exacte n’est jamais montrée.": "Profiles shown are real members who enabled discovery. Your exact location is never shown.",
   "Activez la localisation pour rechercher des profils dans un rayon de 2 km.": "Enable location to find profiles within a 2 km radius.",
   "Rafraîchir la recherche lorsque votre position change": "Refresh the search when your location changes",
+  "Inclure les profils proches de leur zone habituelle": "Include profiles near their usual area",
+  "Ces profils ont choisi de partager une position approximative et peuvent être hors ligne.": "These profiles chose to share an approximate area and may be offline.",
+  "Zone habituelle": "Usual area",
+  "À proximité": "Nearby",
+  "Ce profil peut être hors ligne.": "This profile may be offline.",
+  "Votre demande sera visible à sa prochaine connexion.": "Your request will be visible the next time they sign in.",
+  "Impossible d’actualiser votre position avant d’envoyer la demande : ": "Could not refresh your location before sending the request: ",
+  "Environ": "About",
+  "Partager ma zone habituelle": "Share my usual area",
+  "À configurer chez vous. Votre position sera arrondie à environ 1 km et votre profil pourra apparaître près de cette zone même déconnecté. Réservé aux adultes. Pour la mettre à jour, désactivez puis réactivez ce réglage depuis chez vous.": "Set this while at home. Your location is rounded to about 1 km, and your profile may appear near this area while you are signed out. Adults only. To update it, turn this setting off and on again while at home.",
+  "Confirmez-vous être actuellement chez vous ? Munu conservera uniquement une position approximative et votre profil pourra apparaître près de cette zone même lorsque vous êtes déconnecté. Vous pourrez désactiver ce partage à tout moment.": "Are you currently at home? Munu will store only an approximate location, and your profile may appear near this area while you are signed out. You can turn sharing off at any time.",
+  "Chargement de votre réglage de zone habituelle...": "Loading your usual-area setting...",
+  "Partagez uniquement une zone que vous acceptez de rendre visible.": "Share only an area you agree to make discoverable.",
+  "Zone habituelle enregistrée. Votre profil peut apparaître près de cette zone même déconnecté.": "Usual area saved. Your profile may appear near it while you are signed out.",
+  "Zone habituelle désactivée et supprimée.": "Usual-area sharing is off and the saved location was deleted.",
+  "Enregistrement de votre zone habituelle...": "Saving your usual area...",
+  "Suppression de votre zone habituelle...": "Removing your usual area...",
+  "Impossible de vérifier le réglage de zone habituelle : ": "Could not check the usual-area setting: ",
+  "Impossible d’enregistrer la zone habituelle : ": "Could not save the usual area: ",
+  "Impossible de supprimer la zone habituelle : ": "Could not delete the usual area: ",
+  "Impossible d’obtenir votre position pour la zone habituelle.": "Could not get your location for the usual area.",
   "L’accès à la localisation a été refusé. Autorisez-la dans les paramètres du navigateur puis réessayez.": "Location access was denied. Allow it in your browser settings, then try again.",
   "Votre position est actuellement indisponible. Vérifiez le signal GPS ou réseau.": "Your location is currently unavailable. Check your GPS or network signal.",
   "Le délai de localisation est dépassé. Réessayez.": "The location request timed out. Please try again.",
   "Impossible d’obtenir votre position. Réessayez.": "Could not get your location. Please try again.",
   "Votre position": "Your location",
+  "Localisation en arrière-plan": "Background location sharing",
+  "Partager votre position quand Munu est en arrière-plan. Le suivi s’arrête à la déconnexion.": "Share your location while Munu is in the background. Tracking stops when you sign out.",
+  "Localisation en arrière-plan activée.": "Background location sharing is on.",
+  "Le suivi en arrière-plan est désactivé.": "Background location sharing is off.",
+  "Activez la localisation en arrière-plan dans les réglages pour rester visible dans le scan lorsque l’application est en arrière-plan.": "Enable background location in Settings to stay visible in nearby scans while the app is in the background.",
+  "Sur le site, la localisation fonctionne tant que la page est ouverte. Le suivi en arrière-plan nécessite l’application mobile.": "On the website, location works while the page is open. Background tracking requires the mobile app.",
+  "Munu utilise votre position pour le scan à proximité.": "Munu uses your location for nearby scans.",
+  "Votre position est partagée pour le scan à proximité. Désactivez-la dans les réglages ou déconnectez-vous.": "Your location is shared for nearby scans. Turn it off in Settings or sign out.",
+  "Une application native est nécessaire pour le suivi en arrière-plan. Sur le site, la localisation fonctionne tant que la page est ouverte.": "Background tracking requires the native app. On the website, location works while the page is open.",
+  "La permission de localisation en arrière-plan a été refusée. Vérifiez les réglages de votre appareil.": "Background location permission was denied. Check your device settings.",
+  "La permission des notifications est requise pour le suivi en arrière-plan sur Android.": "Notification permission is required for background location on Android.",
+  "Le suivi en arrière-plan a rencontré une erreur : ": "Background location encountered an error: ",
+  "Impossible de démarrer le suivi en arrière-plan : ": "Could not start background location: ",
+  "Impossible d’arrêter le suivi en arrière-plan : ": "Could not stop background location: ",
   "Démo": "Demo",
   "Aucun profil trouvé dans ce rayon.": "No profiles found in this radius.",
   "Distance": "Distance",
@@ -351,7 +397,8 @@ const englishText = {
   "Durée et droits :": "Retention and your rights:",
   "dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à": "In the final service, data should be kept only as long as necessary and then deleted in line with applicable obligations. To request access, correction or deletion of data, or withdraw consent, email",
   "Données et stockage :": "Data and storage:",
-  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Les notes vocales des discussions sont stockées dans un espace privé et accessibles uniquement aux membres de la conversation. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. Voice notes in chats are stored privately and accessible only to members of that conversation. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
+  "Dans l’application mobile, si vous activez explicitement la localisation en arrière-plan dans les réglages, Munu peut mettre à jour votre position lorsque l’application est en arrière-plan. Le suivi s’arrête à la déconnexion et dépend des autorisations, de la batterie, du GPS et du réseau; le système peut le suspendre.": "In the mobile app, if you explicitly enable background location in Settings, Munu may update your location while the app is in the background. Tracking stops when you sign out and depends on permissions, battery, GPS and network; the operating system may suspend it.",
+  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Les notes vocales des discussions sont stockées dans un espace privé et accessibles uniquement aux membres de la conversation. Si vous autorisez la géolocalisation, vos coordonnées de scan en temps réel sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres, sont supprimées à la déconnexion et celles de plus de 10 minutes sont nettoyées automatiquement. Si vous activez le partage facultatif de votre zone habituelle (réservé aux adultes), une position approximative est conservée après la déconnexion jusqu’à la désactivation du partage. Elle est présentée comme une zone habituelle, jamais comme une présence actuelle. Pour une zone habituelle, les autres membres ne reçoivent qu’une distance approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. Voice notes in chats are stored privately and accessible only to members of that conversation. If you allow location access, your real-time scan coordinates are processed for nearby discovery and are never shown to other members; they are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. If you opt in to sharing your usual area (adults only), an approximate location is retained after sign-out until you turn sharing off. It is presented as a usual area, never as a current presence. For a usual area, other members receive only an approximate distance. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
   "Actualités :": "News:",
   "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews, RFI et YouTube via Supabase pour rechercher ces contenus. Les termes saisis dans la recherche YouTube sont également transmis à YouTube via Supabase; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to GNews, RFI and YouTube through Supabase to find content. Search terms entered in YouTube search are also sent to YouTube through Supabase; account identifiers, messages and location are not included in these requests. Images and excerpts are provided by publishers.",
   "Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.": "This information is a draft, not legal advice. Before launch, it must be reviewed and completed with the official publisher, hosting provider, retention periods and actual data processing activities.",
@@ -1105,6 +1152,16 @@ function loadSignupMetadata(user) {
 }
 
 function dashboard() {
+  const homeAreaScanPreferenceKey = `munu-include-home-area-scan-${state.user.id}`;
+  state.includeHomeAreaProfiles = localStorage.getItem(homeAreaScanPreferenceKey) === "true";
+  const backgroundLocationKey = backgroundLocationPreferenceKey();
+  state.backgroundLocationEnabled = Boolean(
+    isNativeMunuApp && backgroundLocationKey && localStorage.getItem(backgroundLocationKey) === "true"
+  );
+  if (state.backgroundLocationEnabled) {
+    stopNearbyWatch();
+    void startBackgroundLocationTracking();
+  }
   applyTheme();
   shell(`
     <main class="dashboard">
@@ -1176,6 +1233,15 @@ function renderDashboardView() {
     } else {
       view.innerHTML = searchView();
       document.querySelector("#scan-nearby").onclick = scanNearby;
+      const includeHomeAreas = view.querySelector("#include-home-area-profiles");
+      if (includeHomeAreas) {
+        includeHomeAreas.onchange = () => {
+          state.includeHomeAreaProfiles = includeHomeAreas.checked;
+          const preferenceKey = `munu-include-home-area-scan-${state.user.id}`;
+          localStorage.setItem(preferenceKey, String(state.includeHomeAreaProfiles));
+          if (state.location) scanNearby();
+        };
+      }
       view.querySelectorAll(".near-profile-open").forEach(button => {
         button.onclick = () => {
           const person = state.nearbyProfiles.find(profile => profile.id === button.dataset.profileUserId);
@@ -1737,7 +1803,7 @@ function searchView() {
   const countLabel = state.language === "en"
     ? `${state.nearbyProfiles.length} ${state.nearbyProfiles.length === 1 ? "member" : "members"} found within 2 km.`
     : `${state.nearbyProfiles.length} ${state.nearbyProfiles.length === 1 ? "membre trouvé" : "membres trouvés"} dans un rayon de 2 km.`;
-  const markers = state.nearbyProfiles.map(person => {
+  const markers = state.nearbyProfiles.filter(person => person.locationType !== "home_area").map(person => {
     const angle = person.bearing * Math.PI / 180;
     const offset = Math.min(person.distance / 40, 40);
     const left = Math.max(8, Math.min(92, 50 + Math.sin(angle) * offset));
@@ -1748,6 +1814,13 @@ function searchView() {
     <section class="scan-controls">
       <button class="primary-btn" id="scan-nearby" ${isScanning ? "disabled" : ""}>${buttonLabel}</button>
       <p class="scan-privacy">Les profils affichés sont de vrais membres ayant activé la découverte. Votre position exacte n’est jamais montrée.</p>
+      ${getAge(state.birth) >= 18 ? `<label class="home-area-scan-option">
+        <input id="include-home-area-profiles" type="checkbox" class="settings-switch" ${state.includeHomeAreaProfiles ? "checked" : ""} ${isScanning ? "disabled" : ""}>
+        <span><strong>Inclure les profils proches de leur zone habituelle</strong><small>Ces profils ont choisi de partager une position approximative et peuvent être hors ligne.</small></span>
+      </label>` : ""}
+      ${isNativeMunuApp
+        ? state.backgroundLocationEnabled ? "" : `<p class="scan-privacy">Activez la localisation en arrière-plan dans les réglages pour rester visible dans le scan lorsque l’application est en arrière-plan.</p>`
+        : `<p class="scan-privacy">Sur le site, la localisation fonctionne tant que la page est ouverte. Le suivi en arrière-plan nécessite l’application mobile.</p>`}
       ${state.locationError ? `<p class="scan-error" role="status">${escapeHTML(state.locationError)}</p>` : ""}
       ${state.location ? `<p class="scan-result-count" role="status">${countLabel}</p>` : `<p class="scan-empty-copy">Activez la localisation pour rechercher des profils dans un rayon de 2 km.</p>`}
     </section>
@@ -1758,8 +1831,12 @@ function searchView() {
     ${state.location ? `<div class="profile-strip">${state.nearbyProfiles.map(person => `
         <div class="near-profile">
           <button class="near-profile-open" type="button" data-profile-user-id="${escapeHTML(person.id)}" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
-            <img src="${escapeHTML(personAvatar(person))}" alt=""><strong>${escapeHTML(person.name)}, ${person.age}</strong><span>${formatDistance(person.distance)}</span>
+            <img src="${escapeHTML(personAvatar(person))}" alt=""><strong>${escapeHTML(person.name)}, ${person.age}</strong><span>${nearbyProfileDistanceLabel(person)}</span>
+            ${person.locationType === "home_area" ? `<small class="near-profile-origin">${translateText("Zone habituelle")} · ${translateText("Ce profil peut être hors ligne.")}</small>` : ""}
           </button>
+          ${person.locationType === "home_area" && ["none", "outgoing"].includes(person.friendshipStatus)
+            ? `<p class="home-area-request-note">Votre demande sera visible à sa prochaine connexion.</p>`
+            : ""}
           <button class="small-btn friend-action" data-user-id="${escapeHTML(person.id)}" data-friendship-id="${escapeHTML(person.friendshipId || "")}" data-action="${person.friendshipStatus === "incoming" ? "accept" : "request"}" ${person.friendshipStatus === "friends" || person.friendshipStatus === "outgoing" ? "disabled" : ""}>
             ${friendActionLabel(person.friendshipStatus)}</button></div>`).join("") || '<p class="scan-empty-copy">Aucun profil trouvé dans ce rayon.</p>'}</div>` : ""}`;
 }
@@ -1791,7 +1868,9 @@ function friendProfileView(person) {
     ? `${person.age} ${state.language === "en" ? "years old" : "ans"}`
     : "";
   const distance = Number.isFinite(person.distance)
-    ? `${formatDistance(person.distance)} ${state.language === "en" ? translateText("away") : "de vous"}`
+    ? person.locationType === "home_area"
+      ? `${translateText("Zone habituelle")} · ${nearbyProfileDistanceLabel(person)}`
+      : `${formatDistance(person.distance)} ${state.language === "en" ? translateText("away") : "de vous"}`
     : "";
   const interests = (person.interests || []).map(interest => `<span>${escapeHTML(interest)}</span>`).join("");
   return `<div class="friend-profile">
@@ -1811,6 +1890,7 @@ function friendProfileView(person) {
         <p id="friend-profile-bio">${escapeHTML(person.bio || "Chargement du profil...")}</p>
         <div class="profile-tags" id="friend-profile-interests">${interests}</div>
         <p class="profile-distance" id="friend-profile-distance" ${distance ? "" : "hidden"}>${escapeHTML(distance)}</p>
+        ${person.locationType === "home_area" ? `<p class="home-area-request-note">${translateText("Ce profil peut être hors ligne.")}${["none", "outgoing"].includes(person.friendshipStatus) ? ` ${translateText("Votre demande sera visible à sa prochaine connexion.")}` : ""}</p>` : ""}
         <p class="friend-profile-info-status" id="friend-profile-info-status" role="status"></p>
       </div>
       <div class="friend-profile-actions">
@@ -2039,38 +2119,56 @@ function formatDistance(distance) {
   return `${state.language === "en" ? kilometers : kilometers.replace(".", ",")} km`;
 }
 
-async function updateNearbyLocation(position) {
+function nearbyProfileDistanceLabel(person) {
+  if (person.locationType === "home_area") {
+    if (person.distance < 500) return translateText("À proximité");
+    return `${translateText("Environ")} ${formatDistance(person.distance)}`;
+  }
+  return formatDistance(person.distance);
+}
+
+async function updateNearbyLocation(position, refreshNearby = true) {
   state.location = {
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
     accuracy: position.coords.accuracy
   };
+  let locationSaved = false;
   try {
     const { error: saveLocationError } = await supabaseClient.rpc("set_my_location", {
       p_latitude: state.location.latitude,
       p_longitude: state.location.longitude
     });
     if (saveLocationError) throw saveLocationError;
-    const { data, error } = await supabaseClient.rpc("find_nearby_profiles", { p_radius_m: 2000 });
-    if (error) throw error;
-    state.nearbyProfiles = await Promise.all(data.map(async person => ({
-      id: person.id,
-      name: person.display_name,
-      age: person.age,
-      bio: person.bio,
-      interests: person.interests || [],
-      avatarUrl: await resolveAvatarUrl(person.avatar_url),
-      distance: person.distance_m,
-      bearing: person.bearing_deg,
-      friendshipId: person.friendship_id,
-      friendshipStatus: person.friendship_status
-    })));
-    state.locationStatus = "ready";
-    state.locationError = "";
+    locationSaved = true;
+    if (refreshNearby) {
+      const { data, error } = await supabaseClient.rpc("find_nearby_profiles", {
+        p_radius_m: 2000,
+        p_include_home_areas: getAge(state.birth) >= 18 && state.includeHomeAreaProfiles
+      });
+      if (error) throw error;
+      state.nearbyProfiles = await Promise.all(data.map(async person => ({
+        id: person.id,
+        name: person.display_name,
+        age: person.age,
+        bio: person.bio,
+        interests: person.interests || [],
+        avatarUrl: await resolveAvatarUrl(person.avatar_url),
+        distance: person.distance_m,
+        bearing: person.bearing_deg,
+        locationType: person.location_type,
+        friendshipId: person.friendship_id,
+        friendshipStatus: person.friendship_status
+      })));
+      state.locationStatus = "ready";
+      state.locationError = "";
+    }
   } catch (error) {
-    nearbyLocationError({ message: error.message });
+    if (refreshNearby) nearbyLocationError({ message: error.message });
+    else console.error("Could not update background location:", error);
   }
-  if (state.dashboardView === "search") renderDashboardView();
+  if (refreshNearby && state.dashboardView === "search") renderDashboardView();
+  return locationSaved;
 }
 
 function nearbyLocationError(error) {
@@ -2107,7 +2205,7 @@ function scanNearby() {
 }
 
 function startNearbyWatch() {
-  if (!state.autoScan || !state.location || state.locationWatchId !== null || !navigator.geolocation) return;
+  if (!state.autoScan || state.backgroundLocationEnabled || !state.location || state.locationWatchId !== null || !navigator.geolocation) return;
   state.locationWatchId = navigator.geolocation.watchPosition(
     updateNearbyLocation,
     nearbyLocationError,
@@ -2119,6 +2217,176 @@ function stopNearbyWatch() {
   if (state.locationWatchId === null || !navigator.geolocation) return;
   navigator.geolocation.clearWatch(state.locationWatchId);
   state.locationWatchId = null;
+}
+
+function backgroundLocationPreferenceKey(userId = state.user && state.user.id) {
+  return userId ? `munu-background-location-${userId}` : null;
+}
+
+function getCurrentDevicePosition() {
+  if (!navigator.geolocation) {
+    return Promise.reject(new Error(translateText("Impossible d’obtenir votre position pour la zone habituelle.")));
+  }
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      resolve,
+      error => {
+        const message = error.code === 1
+          ? translateText("L’accès à la localisation a été refusé. Autorisez-la dans les paramètres du navigateur puis réessayez.")
+          : error.code === 2
+            ? translateText("Votre position est actuellement indisponible. Vérifiez le signal GPS ou réseau.")
+            : error.code === 3
+              ? translateText("Le délai de localisation est dépassé. Réessayez.")
+              : translateText("Impossible d’obtenir votre position pour la zone habituelle.");
+        reject(new Error(message));
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  });
+}
+
+function distanceBetweenLocations(first, second) {
+  const meanLatitude = (first.latitude + second.latitude) * Math.PI / 360;
+  const latitudeMeters = (second.latitude - first.latitude) * 111320;
+  const longitudeMeters = (second.longitude - first.longitude) * 111320 * Math.cos(meanLatitude);
+  return Math.hypot(latitudeMeters, longitudeMeters);
+}
+
+function setBackgroundLocationStatus(message) {
+  state.backgroundLocationStatusMessage = message;
+  const status = document.querySelector("#background-location-status");
+  if (status) status.textContent = message;
+}
+
+async function startBackgroundLocationTracking() {
+  const plugin = nativeLocationBridge && nativeLocationBridge.backgroundGeolocation;
+  const preferenceKey = backgroundLocationPreferenceKey();
+  if (!isNativeMunuApp || !plugin || !state.user || !preferenceKey) {
+    state.backgroundLocationEnabled = false;
+    if (preferenceKey) localStorage.removeItem(preferenceKey);
+    setBackgroundLocationStatus(translateText("Impossible de démarrer le suivi en arrière-plan : ")
+      + translateText("Une application native est nécessaire pour le suivi en arrière-plan. Sur le site, la localisation fonctionne tant que la page est ouverte."));
+    return false;
+  }
+  if (state.backgroundLocationWatcherId) {
+    localStorage.setItem(preferenceKey, "true");
+    return true;
+  }
+  if (state.backgroundLocationStartPromise) return state.backgroundLocationStartPromise;
+
+  const startPromise = (async () => {
+    if (nativeLocationBridge.platform === "android" && nativeLocationBridge.localNotifications) {
+      let permission = await nativeLocationBridge.localNotifications.checkPermissions();
+      if (permission.display !== "granted") {
+        permission = await nativeLocationBridge.localNotifications.requestPermissions();
+      }
+      if (permission.display !== "granted") {
+        throw new Error(translateText("La permission des notifications est requise pour le suivi en arrière-plan sur Android."));
+      }
+    }
+
+    localStorage.setItem(preferenceKey, "true");
+    state.backgroundLocationLastSyncAt = 0;
+    state.backgroundLocationLastSyncedPosition = null;
+    let watcherId = null;
+    let permissionDenied = false;
+    const id = await plugin.addWatcher({
+      backgroundTitle: translateText("Munu utilise votre position pour le scan à proximité."),
+      backgroundMessage: translateText("Votre position est partagée pour le scan à proximité. Désactivez-la dans les réglages ou déconnectez-vous."),
+      requestPermissions: true,
+      stale: false,
+      distanceFilter: 0
+    }, (location, error) => {
+      if (error) {
+        console.error("Background location watcher error:", error);
+        if (error.code === "NOT_AUTHORIZED") {
+          permissionDenied = true;
+          state.backgroundLocationEnabled = false;
+          localStorage.removeItem(preferenceKey);
+          const toggle = document.querySelector("#background-location");
+          if (toggle) toggle.checked = false;
+          setBackgroundLocationStatus(translateText("La permission de localisation en arrière-plan a été refusée. Vérifiez les réglages de votre appareil."));
+          if (watcherId) {
+            if (state.backgroundLocationWatcherId === watcherId) state.backgroundLocationWatcherId = null;
+            void plugin.removeWatcher({ id: watcherId }).catch(removeError => {
+              console.error("Could not stop the unauthorized background location watcher:", removeError);
+            });
+          }
+          if (state.user) {
+            void supabaseClient.rpc("clear_my_location").then(({ error: clearError }) => {
+              if (clearError) console.error("Could not clear location after permission was revoked:", clearError);
+            }).catch(clearError => {
+              console.error("Could not clear location after permission was revoked:", clearError);
+            });
+          }
+        } else setBackgroundLocationStatus(translateText("Le suivi en arrière-plan a rencontré une erreur : ") + error.message);
+        return;
+      }
+      if (!location || !state.user || !state.backgroundLocationEnabled) return;
+      if (Number.isFinite(location.time) && Date.now() - location.time > 10 * 60 * 1000) return;
+      const position = {
+        coords: {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          accuracy: location.accuracy
+        }
+      };
+      const now = Date.now();
+      const currentCoordinates = { latitude: location.latitude, longitude: location.longitude };
+      const movedEnough = !state.backgroundLocationLastSyncedPosition
+        || distanceBetweenLocations(state.backgroundLocationLastSyncedPosition, currentCoordinates) >= BACKGROUND_LOCATION_MOVE_THRESHOLD_METERS;
+      const heartbeatDue = now - state.backgroundLocationLastSyncAt >= BACKGROUND_LOCATION_HEARTBEAT_MS;
+      if (!movedEnough && !heartbeatDue) return;
+      state.backgroundLocationLastSyncAt = now;
+      state.backgroundLocationLastSyncedPosition = currentCoordinates;
+      const refreshNearby = document.visibilityState === "visible" && state.dashboardView === "search";
+      void updateNearbyLocation(position, refreshNearby).then(locationSaved => {
+        if (!locationSaved) state.backgroundLocationLastSyncAt = Date.now();
+      });
+    });
+    watcherId = id;
+    if (permissionDenied || !state.user || !state.backgroundLocationEnabled) {
+      await plugin.removeWatcher({ id });
+      return false;
+    }
+    state.backgroundLocationWatcherId = id;
+    setBackgroundLocationStatus(translateText("Localisation en arrière-plan activée."));
+    return true;
+  })();
+
+  state.backgroundLocationStartPromise = startPromise;
+  try {
+    return await startPromise;
+  } catch (error) {
+    state.backgroundLocationEnabled = false;
+    localStorage.removeItem(preferenceKey);
+    console.error("Could not start background location:", error);
+    setBackgroundLocationStatus(translateText("Impossible de démarrer le suivi en arrière-plan : ") + error.message);
+    return false;
+  } finally {
+    state.backgroundLocationStartPromise = null;
+  }
+}
+
+async function stopBackgroundLocationTracking() {
+  const plugin = nativeLocationBridge && nativeLocationBridge.backgroundGeolocation;
+  if (state.backgroundLocationStartPromise) await state.backgroundLocationStartPromise;
+  const watcherId = state.backgroundLocationWatcherId;
+  state.backgroundLocationWatcherId = null;
+  if (watcherId && plugin) {
+    try {
+      await plugin.removeWatcher({ id: watcherId });
+    } catch (error) {
+      state.backgroundLocationWatcherId = watcherId;
+      if (state.user) {
+        state.backgroundLocationEnabled = true;
+        const preferenceKey = backgroundLocationPreferenceKey();
+        if (preferenceKey) localStorage.setItem(preferenceKey, "true");
+      }
+      console.error("Could not stop background location:", error);
+      throw error;
+    }
+  }
 }
 
 function notificationsView() {
@@ -2422,12 +2690,30 @@ function stopNotificationListener() {
 }
 
 async function sendFriendRequest(profileId) {
+  const profile = state.nearbyProfiles.find(person => person.id === profileId);
+  if (profile && profile.locationType === "home_area") {
+    try {
+      const position = await getCurrentDevicePosition();
+      const { error: locationError } = await supabaseClient.rpc("set_my_location", {
+        p_latitude: position.coords.latitude,
+        p_longitude: position.coords.longitude
+      });
+      if (locationError) throw locationError;
+      state.location = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy
+      };
+    } catch (error) {
+      alert(translateText("Impossible d’actualiser votre position avant d’envoyer la demande : ") + error.message);
+      return;
+    }
+  }
   const { error } = await supabaseClient.rpc("send_friend_request", { p_target_id: profileId });
   if (error) {
     alert(translateText("Impossible d’envoyer la demande : ") + error.message);
     return;
   }
-  const profile = state.nearbyProfiles.find(person => person.id === profileId);
   if (profile) profile.friendshipStatus = "outgoing";
   renderDashboardView();
 }
@@ -3321,6 +3607,12 @@ function openProfileSettings() {
       </label>
       <label class="setting-row"><span><strong>Scan automatique</strong><small>Actualiser la recherche lorsque votre position change</small></span>
         <input id="auto-scan" type="checkbox" class="settings-switch"></label>
+      ${getAge(state.birth) >= 18 ? `<label class="setting-row"><span><strong>Partager ma zone habituelle</strong><small>À configurer chez vous. Votre position sera arrondie à environ 1 km et votre profil pourra apparaître près de cette zone même déconnecté. Réservé aux adultes. Pour la mettre à jour, désactivez puis réactivez ce réglage depuis chez vous.</small></span>
+        <input id="home-area-sharing" type="checkbox" class="settings-switch" disabled></label>
+      <p class="home-area-status" id="home-area-status" role="status">Chargement de votre réglage de zone habituelle...</p>` : ""}
+      ${isNativeMunuApp ? `<label class="setting-row"><span><strong>Localisation en arrière-plan</strong><small>Partager votre position quand Munu est en arrière-plan. Le suivi s’arrête à la déconnexion.</small></span>
+        <input id="background-location" type="checkbox" class="settings-switch"></label>
+      <p class="background-location-status" id="background-location-status" role="status">${escapeHTML(state.backgroundLocationStatusMessage)}</p>` : ""}
       <label class="setting-row"><span><strong>Messages</strong><small>Autoriser les demandes de message</small></span>
         <input id="allow-messages" type="checkbox" class="settings-switch"></label>
       <button class="settings-theme-link" id="settings-notifications">${icon("bell", 20)}<span><strong>Notifications</strong><small>Choisir les alertes du navigateur</small></span><span>›</span></button>
@@ -3340,17 +3632,97 @@ function openProfileSettings() {
       alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
     }
   };
+  const homeAreaSharing = modal.querySelector("#home-area-sharing");
+  if (homeAreaSharing) {
+    const homeAreaStatus = modal.querySelector("#home-area-status");
+    homeAreaSharing.onchange = async () => {
+      const shouldShare = homeAreaSharing.checked;
+      const previousState = !shouldShare;
+      if (shouldShare && !window.confirm(translateText("Confirmez-vous être actuellement chez vous ? Munu conservera uniquement une position approximative et votre profil pourra apparaître près de cette zone même lorsque vous êtes déconnecté. Vous pourrez désactiver ce partage à tout moment."))) {
+        homeAreaSharing.checked = false;
+        return;
+      }
+      homeAreaSharing.disabled = true;
+      homeAreaStatus.textContent = translateText(shouldShare
+        ? "Enregistrement de votre zone habituelle..."
+        : "Suppression de votre zone habituelle...");
+      try {
+        if (shouldShare) {
+          const position = await getCurrentDevicePosition();
+          const { error } = await supabaseClient.rpc("set_my_home_area", {
+            p_latitude: Math.round(position.coords.latitude * 100) / 100,
+            p_longitude: Math.round(position.coords.longitude * 100) / 100
+          });
+          if (error) throw error;
+          homeAreaStatus.textContent = translateText("Zone habituelle enregistrée. Votre profil peut apparaître près de cette zone même déconnecté.");
+        } else {
+          const { error } = await supabaseClient.rpc("clear_my_home_area");
+          if (error) throw error;
+          homeAreaStatus.textContent = translateText("Zone habituelle désactivée et supprimée.");
+        }
+      } catch (error) {
+        homeAreaSharing.checked = previousState;
+        homeAreaStatus.textContent = translateText(shouldShare
+          ? "Impossible d’enregistrer la zone habituelle : "
+          : "Impossible de supprimer la zone habituelle : ") + error.message;
+      } finally {
+        homeAreaSharing.disabled = false;
+      }
+    };
+    void supabaseClient.rpc("get_my_home_area_status").then(({ data, error }) => {
+      if (error) throw error;
+      if (typeof data !== "boolean") throw new Error("Unexpected home-area status response.");
+      homeAreaSharing.checked = data;
+      homeAreaStatus.textContent = translateText(data
+        ? "Zone habituelle enregistrée. Votre profil peut apparaître près de cette zone même déconnecté."
+        : "Partagez uniquement une zone que vous acceptez de rendre visible.");
+      homeAreaSharing.disabled = false;
+    }).catch(error => {
+      homeAreaStatus.textContent = translateText("Impossible de vérifier le réglage de zone habituelle : ") + error.message;
+      homeAreaSharing.disabled = false;
+    });
+  }
   const scan = modal.querySelector("#auto-scan");
   scan.checked = state.autoScan;
   scan.onchange = () => {
     state.autoScan = scan.checked;
     localStorage.setItem("munu-auto-scan", String(state.autoScan));
-    if (scan.checked) startNearbyWatch();
+    if (scan.checked && !state.backgroundLocationEnabled) startNearbyWatch();
     else stopNearbyWatch();
     saveProfileToSupabase().catch(error => {
       alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
     });
   };
+  const backgroundLocation = modal.querySelector("#background-location");
+  if (backgroundLocation) {
+    backgroundLocation.checked = state.backgroundLocationEnabled;
+    backgroundLocation.onchange = async () => {
+      const preferenceKey = backgroundLocationPreferenceKey();
+      if (backgroundLocation.checked) {
+        state.backgroundLocationEnabled = true;
+        stopNearbyWatch();
+        const started = await startBackgroundLocationTracking();
+        if (!started) {
+          backgroundLocation.checked = false;
+          state.backgroundLocationEnabled = false;
+        }
+        return;
+      }
+      state.backgroundLocationEnabled = false;
+      if (preferenceKey) localStorage.removeItem(preferenceKey);
+      try {
+        await stopBackgroundLocationTracking();
+        setBackgroundLocationStatus(translateText("Le suivi en arrière-plan est désactivé."));
+        if (state.autoScan && state.location) startNearbyWatch();
+      } catch (error) {
+        state.backgroundLocationEnabled = true;
+        backgroundLocation.checked = true;
+        if (preferenceKey) localStorage.setItem(preferenceKey, "true");
+        setBackgroundLocationStatus(translateText("Impossible d’arrêter le suivi en arrière-plan : ") + error.message);
+        console.error("Could not stop background location from Settings:", error);
+      }
+    };
+  }
   const messages = modal.querySelector("#allow-messages");
   messages.checked = state.allowMessages;
   messages.onchange = async () => {
@@ -3485,6 +3857,15 @@ function openNotificationSettings() {
 }
 
 async function signOut() {
+  state.backgroundLocationEnabled = false;
+  state.backgroundLocationStatusMessage = "";
+  const backgroundLocationKey = backgroundLocationPreferenceKey();
+  if (backgroundLocationKey) localStorage.removeItem(backgroundLocationKey);
+  try {
+    await stopBackgroundLocationTracking();
+  } catch (error) {
+    alert(translateText("Impossible d’arrêter le suivi en arrière-plan : ") + error.message);
+  }
   stopNearbyWatch();
   stopNotificationListener();
   if (state.activeChatChannel) {
@@ -3602,7 +3983,8 @@ function openAbout() {
         <p><strong>Utilisation :</strong> ces données servent à créer et afficher le profil, proposer des personnes dans un rayon pouvant aller jusqu’à 2 km, permettre les échanges, gérer les préférences et protéger la communauté. La géolocalisation doit être demandée avec autorisation; la position exacte ne doit pas être affichée publiquement.</p>
         <p><strong>Mineurs :</strong> l’âge minimum est de 15 ans. Les paramètres de visibilité des 15–17 ans doivent être respectés. Munu ne doit pas utiliser leurs données à des fins de publicité ciblée.</p>
         <p><strong>Durée et droits :</strong> dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à <a href="mailto:contact@munu-app.com">contact@munu-app.com</a>.</p>
-        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Les notes vocales des discussions sont stockées dans un espace privé et accessibles uniquement aux membres de la conversation. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
+        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Les notes vocales des discussions sont stockées dans un espace privé et accessibles uniquement aux membres de la conversation. Si vous autorisez la géolocalisation, vos coordonnées de scan en temps réel sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres, sont supprimées à la déconnexion et celles de plus de 10 minutes sont nettoyées automatiquement. Si vous activez le partage facultatif de votre zone habituelle (réservé aux adultes), une position approximative est conservée après la déconnexion jusqu’à la désactivation du partage. Elle est présentée comme une zone habituelle, jamais comme une présence actuelle. Pour une zone habituelle, les autres membres ne reçoivent qu’une distance approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
+        <p>Dans l’application mobile, si vous activez explicitement la localisation en arrière-plan dans les réglages, Munu peut mettre à jour votre position lorsque l’application est en arrière-plan. Le suivi s’arrête à la déconnexion et dépend des autorisations, de la batterie, du GPS et du réseau; le système peut le suspendre.</p>
         <p><strong>Actualités :</strong> les titres, extraits et images sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis aux sources d’actualité via Supabase (GNews, ou le flux RSS de RFI pour la musique en français); aucun identifiant de compte, message ou position n’est inclus. Les articles s’ouvrent sur leur source originale.</p>
       </div>
     </details>
@@ -4170,8 +4552,21 @@ async function initializeMunu() {
     return;
   }
   supabaseClient.auth.onAuthStateChange((event, session) => {
+    const previousUser = state.user;
     state.user = session ? session.user : null;
-    if (event === "SIGNED_OUT") landing();
+    if (event === "SIGNED_OUT") {
+      state.backgroundLocationEnabled = false;
+      state.backgroundLocationStatusMessage = "";
+      const preferenceKey = backgroundLocationPreferenceKey(previousUser && previousUser.id);
+      if (preferenceKey) localStorage.removeItem(preferenceKey);
+      stopNearbyWatch();
+      void stopBackgroundLocationTracking().catch(error => {
+        console.error("Could not stop background location after sign-out:", error);
+      });
+      state.location = null;
+      state.nearbyProfiles = [];
+      landing();
+    }
   });
   const { data, error } = await supabaseClient.auth.getSession();
   if (error) {
