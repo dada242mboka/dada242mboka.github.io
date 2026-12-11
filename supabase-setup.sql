@@ -1474,6 +1474,7 @@ create table if not exists public.news_articles (
   description text not null default '' check (char_length(description) <= 2000),
   image_url text check (image_url is null or image_url ~* '^https?://'),
   source_url text check (source_url is null or source_url ~* '^https?://'),
+  source_avatar_url text check (source_avatar_url is null or source_avatar_url ~* '^https?://'),
   article_url text not null check (article_url ~* '^https?://'),
   source_name text not null check (char_length(source_name) between 1 and 150),
   published_at timestamptz not null,
@@ -1489,6 +1490,7 @@ create table if not exists public.news_articles (
 
 alter table public.news_articles
   add column if not exists source_url text,
+  add column if not exists source_avatar_url text check (source_avatar_url is null or source_avatar_url ~* '^https?://'),
   add column if not exists media_type text not null default 'article' check (media_type in ('article', 'video')),
   add column if not exists video_provider text,
   add column if not exists video_id text,
@@ -1599,6 +1601,7 @@ returns table (
   image_fallback text,
   article_url text,
   source_url text,
+  source_avatar_url text,
   source_name text,
   published_at timestamptz,
   expires_at timestamptz,
@@ -1632,6 +1635,7 @@ begin
       n.image_fallback,
       n.article_url,
       n.source_url,
+      n.source_avatar_url,
       n.source_name,
       n.published_at,
       n.expires_at,

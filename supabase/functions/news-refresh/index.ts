@@ -24,12 +24,14 @@ type NewsArticle = {
   title: string;
   description: string;
   image_url: string | null;
+  source_avatar_url?: string | null;
   article_url: string;
   source_url: string | null;
   source_name: string;
   media_type: "article" | "video";
   video_provider: Provider;
   video_id: string | null;
+  channel_id?: string | null;
   embed_url: string | null;
   published_at: string;
   expires_at: string;
@@ -198,6 +200,7 @@ function rssArticles(
       title: entry.title,
       description: entry.description,
       image_url: entry.imageUrl,
+      source_avatar_url: null,
       article_url: entry.articleUrl,
       source_url: new URL(entry.articleUrl).origin,
       source_name: sourceName,
@@ -227,6 +230,34 @@ async function fetchWithTimeout(url: string, label: string) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function fetchYouTubeChannelAvatars(channelIds: string[], apiKey: string) {
+  const ids = Array.from(new Set(channelIds.filter(id => /^[A-Za-z0-9_-]+$/.test(id)))).slice(0, 50);
+  if (!ids.length) return new Map<string, string>();
+  const response = await fetchWithTimeout(
+    makeSearchUrl("https://www.googleapis.com/youtube/v3/channels", {
+      part: "snippet",
+      id: ids.join(","),
+      key: apiKey
+    }),
+    "YouTube channels API"
+  );
+  const result: unknown = await response.json();
+  if (!isRecord(result) || !Array.isArray(result.items)) {
+    throw new Error("YouTube channels API returned an unexpected response.");
+  }
+  const avatars = new Map<string, string>();
+  result.items.forEach((value: unknown) => {
+    if (!isRecord(value) || typeof value.id !== "string" || !isRecord(value.snippet)) return;
+    const thumbnails = isRecord(value.snippet.thumbnails) ? value.snippet.thumbnails : {};
+    const avatarUrl = ["high", "medium", "default"].map(size => {
+      const thumbnail = isRecord(thumbnails[size]) ? thumbnails[size] : {};
+      return validHttpUrl(thumbnail.url);
+    }).find((url): url is string => Boolean(url));
+    if (avatarUrl) avatars.set(value.id, avatarUrl);
+  });
+  return avatars;
 }
 
 async function fetchRssFeed(
@@ -275,6 +306,7 @@ async function fetchDailymotion(
       title,
       description: typeof video.description === "string" ? video.description.slice(0, 2000) : "",
       image_url: validHttpUrl(video.thumbnail_240_url),
+      source_avatar_url: null,
       article_url: articleUrl,
       source_url: "https://www.dailymotion.com",
       source_name: "Dailymotion",
@@ -318,7 +350,7 @@ async function fetchYouTube(
     throw new Error("YouTube returned an unexpected response.");
   }
 
-  return result.items.flatMap((value: unknown) => {
+  const articles: NewsArticle[] = result.items.flatMap((value: unknown) => {
     if (!isRecord(value) || !isRecord(value.id) || !isRecord(value.snippet)) return [];
     const item = value;
     const snippet = item.snippet;
@@ -339,17 +371,33 @@ async function fetchYouTube(
       title: snippet.title.trim().slice(0, 500),
       description: typeof snippet.description === "string" ? snippet.description.slice(0, 2000) : "",
       image_url: thumbnailUrl,
+      source_avatar_url: null,
       article_url: `https://www.youtube.com/watch?v=${id}`,
       source_url: "https://www.youtube.com",
-      source_name: "YouTube",
+      source_name: typeof snippet.channelTitle === "string" && snippet.channelTitle.trim()
+        ? snippet.channelTitle.trim().slice(0, 150)
+        : "YouTube",
       media_type: "video",
       video_provider: "youtube",
       video_id: id,
+      channel_id: typeof snippet.channelId === "string" ? snippet.channelId : null,
       embed_url: `https://www.youtube-nocookie.com/embed/${id}`,
       published_at: parsePublishedDate(snippet.publishedAt),
       expires_at: expiresAt
     }];
   });
+  const channelIds = articles.map(article => article.channel_id || "").filter(Boolean);
+  if (!channelIds.length) return articles.map(({ channel_id, ...article }) => article);
+  try {
+    const channelAvatars = await fetchYouTubeChannelAvatars(channelIds, apiKey);
+    return articles.map(({ channel_id, ...article }) => ({
+      ...article,
+      source_avatar_url: channelAvatars.get(channel_id || "") || null
+    }));
+  } catch (error) {
+    console.error("YouTube channel avatar lookup failed:", error);
+    return articles.map(({ channel_id, ...article }) => article);
+  }
 }
 
 function constantTimeEqual(left: string, right: string) {

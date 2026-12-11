@@ -9,6 +9,7 @@ create table if not exists public.news_articles (
   image_url text check (image_url is null or image_url ~* '^https?://'),
   article_url text not null check (article_url ~* '^https?://'),
   source_url text check (source_url is null or source_url ~* '^https?://'),
+  source_avatar_url text check (source_avatar_url is null or source_avatar_url ~* '^https?://'),
   source_name text not null check (char_length(source_name) between 1 and 150),
   media_type text not null default 'article' check (media_type in ('article', 'video')),
   video_provider text check (video_provider is null or video_provider in ('youtube', 'dailymotion')),
@@ -21,11 +22,22 @@ create table if not exists public.news_articles (
 );
 
 alter table public.news_articles add column if not exists source_url text;
+alter table public.news_articles add column if not exists source_avatar_url text;
 alter table public.news_articles add column if not exists media_type text not null default 'article';
 alter table public.news_articles add column if not exists video_provider text;
 alter table public.news_articles add column if not exists video_id text;
 alter table public.news_articles add column if not exists embed_url text;
 alter table public.news_articles add column if not exists image_fallback text;
+
+do $$
+begin
+  alter table public.news_articles
+    add constraint news_articles_source_avatar_url_check
+    check (source_avatar_url is null or source_avatar_url ~* '^https?://');
+exception when duplicate_object then
+  null;
+end;
+$$;
 
 do $$
 begin
@@ -180,6 +192,7 @@ returns table (
   image_fallback text,
   article_url text,
   source_url text,
+  source_avatar_url text,
   source_name text,
   media_type text,
   video_provider text,
@@ -212,6 +225,7 @@ begin
         n.image_fallback,
         n.article_url,
         n.source_url,
+        n.source_avatar_url,
         n.source_name,
         n.media_type,
         n.video_provider,
@@ -241,6 +255,7 @@ begin
       n.image_fallback,
       n.article_url,
       n.source_url,
+      n.source_avatar_url,
       n.source_name,
       n.media_type,
       n.video_provider,

@@ -1200,7 +1200,7 @@ function renderDashboardView() {
 function menuView() {
   return `<form class="youtube-search-form" id="youtube-search-form">
       <input type="search" name="query" maxlength="120" placeholder="Rechercher sur YouTube" aria-label="Rechercher sur YouTube" required>
-      <button class="small-btn" type="submit">${icon("search", 18)}<span>Lancer la recherche</span></button>
+      <button class="youtube-search-submit" type="submit" aria-label="Lancer la recherche">${icon("search", 18)}</button>
     </form>
     <section class="youtube-search-results" id="youtube-search-results" aria-live="polite" hidden></section>
     <div class="view-title"><h2>Actualités</h2></div>
@@ -1277,7 +1277,13 @@ async function loadNewsFeed(view) {
     bindYouTubeMedia(feed);
     feed.querySelectorAll(".news-source-avatar-image").forEach(image => {
       image.onerror = () => {
-        image.hidden = true;
+        const fallbackUrl = image.dataset.fallbackSrc;
+        if (fallbackUrl && !image.dataset.fallbackTried) {
+          image.dataset.fallbackTried = "true";
+          image.src = fallbackUrl;
+        } else {
+          image.hidden = true;
+        }
       };
     });
     translateDom(feed);
@@ -1355,18 +1361,21 @@ function renderNewsArticle(article) {
     ? new Date(publishedAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", { dateStyle: "short", timeStyle: "short" })
     : "";
   const articleId = escapeHTML(article.id);
-  const sourceIconUrl = `${new URL(article.article_url).origin}/favicon.ico`;
+  const sourceUrl = article.source_url || article.article_url;
+  const sourceOrigin = new URL(sourceUrl).origin;
+  const sourceIconUrl = article.source_avatar_url || `${sourceOrigin}/favicon.ico`;
+  const sourceIconFallbackUrl = `https://www.google.com/s2/favicons?domain_url=${encodeURIComponent(sourceUrl)}&sz=128`;
   const sourceInitial = escapeHTML((article.source_name || "GNews").slice(0, 1).toUpperCase());
   const youtubeStats = isYouTube ? renderYouTubePublicStats(article.video_id, article.youtubeStats) : "";
   return `<article class="news-post">
     <header class="news-post-header">
       <span class="news-post-avatar" aria-hidden="true">
         <span>${sourceInitial}</span>
-        <img class="news-source-avatar-image" src="${escapeHTML(sourceIconUrl)}" alt="" loading="lazy" decoding="async">
+        <img class="news-source-avatar-image" src="${escapeHTML(sourceIconUrl)}" data-fallback-src="${escapeHTML(sourceIconFallbackUrl)}" alt="" loading="lazy" decoding="async">
       </span>
       <div class="news-post-author">
-        <strong>${escapeHTML(translateText(article.interest))}</strong>
-        <span>${escapeHTML(article.source_name || "GNews")}</span>
+        <strong>${escapeHTML(article.source_name || "Source")}</strong>
+        <span>${escapeHTML(translateText(article.interest))}</span>
       </div>
     </header>
     <div class="news-card">

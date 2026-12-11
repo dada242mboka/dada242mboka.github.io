@@ -5,6 +5,8 @@ type NewsArticle = {
   description?: unknown;
   image?: unknown;
   image_fallback?: unknown;
+  source_avatar_url?: unknown;
+  channel_id?: unknown;
   url?: unknown;
   source_url?: unknown;
   publishedAt?: unknown;
@@ -152,6 +154,7 @@ function parseYouTubeItems(items: any[], regionCode: string, language: string): 
       description: snippet.description ? snippet.description.slice(0, 2000) : "",
       image: hdThumbnail,
       image_fallback: fallbackThumbnail,
+      channel_id: typeof snippet.channelId === "string" ? snippet.channelId : null,
       url: `https://www.youtube.com/watch?v=${videoId}`,
       source_url: "https://www.youtube.com",
       publishedAt,
@@ -183,6 +186,25 @@ async function fetchYouTubeJson(endpoint: string, parameters: URLSearchParams, a
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function fetchYouTubeChannelAvatars(channelIds: string[], apiKey: string) {
+  const ids = Array.from(new Set(channelIds.filter(id => /^[A-Za-z0-9_-]+$/.test(id)))).slice(0, 50);
+  if (!ids.length) return new Map<string, string>();
+  const result = await fetchYouTubeJson("channels", new URLSearchParams({
+    part: "snippet",
+    id: ids.join(",")
+  }), apiKey);
+  const avatars = new Map<string, string>();
+  (Array.isArray(result.items) ? result.items : []).forEach((item: any) => {
+    const channelId = typeof item?.id === "string" ? item.id : "";
+    const thumbnails = item?.snippet?.thumbnails || {};
+    const avatarUrl = [thumbnails.high?.url, thumbnails.medium?.url, thumbnails.default?.url]
+      .map(validHttpUrl)
+      .find((url): url is string => Boolean(url));
+    if (channelId && avatarUrl) avatars.set(channelId, avatarUrl);
+  });
+  return avatars;
 }
 
 function youtubeVideoId(value: unknown): value is string {
@@ -434,6 +456,21 @@ Deno.serve(async request => {
         }
       }
 
+      const channelIds = sourceArticles
+        .map(article => typeof article.channel_id === "string" ? article.channel_id : "")
+        .filter(Boolean);
+      if (youtubeApiKey && channelIds.length) {
+        try {
+          const channelAvatars = await fetchYouTubeChannelAvatars(channelIds, youtubeApiKey);
+          sourceArticles = sourceArticles.map(article => ({
+            ...article,
+            source_avatar_url: channelAvatars.get(String(article.channel_id || "")) || null
+          }));
+        } catch (error) {
+          console.error(`YouTube channel avatar lookup failed for ${interest}:`, error);
+        }
+      }
+
       // --- GNews fallback (articles) ---
       if (!sourceArticles.length) {
         if (interest === "Musique" && language === "fr") {
@@ -483,6 +520,7 @@ Deno.serve(async request => {
           article_url: articleUrl,
           source_url: validHttpUrl(article.source_url) || validHttpUrl(articleUrl ? new URL(articleUrl).origin : null),
           source_name: sourceName || "Source",
+          source_avatar_url: validHttpUrl(article.source_avatar_url),
           published_at: publishedAt,
           expires_at: expiresAt,
           media_type: article.media_type === "video" ? "video" : "article",
