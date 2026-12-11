@@ -50,8 +50,12 @@ create table if not exists public.conversations (
 create table if not exists public.conversation_members (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
+  last_read_at timestamptz not null default now(),
   primary key (conversation_id, user_id)
 );
+
+alter table public.conversation_members
+  add column if not exists last_read_at timestamptz not null default now();
 
 create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
@@ -523,14 +527,16 @@ begin
 end;
 $$;
 
-create or replace function public.list_my_conversations()
+drop function if exists public.list_my_conversations();
+create function public.list_my_conversations()
 returns table (
   conversation_id uuid,
   other_user_id uuid,
   display_name text,
   avatar_url text,
   last_message text,
-  last_message_at timestamptz
+  last_message_at timestamptz,
+  unread_count integer
 )
 language sql
 stable
@@ -543,7 +549,8 @@ as $$
     p.display_name,
     p.avatar_url,
     latest.body,
-    latest.created_at
+    latest.created_at,
+    unread.unread_count
   from public.conversation_members mine
   join public.conversation_members other_member
     on other_member.conversation_id = mine.conversation_id
@@ -556,6 +563,13 @@ as $$
     order by m.created_at desc
     limit 1
   ) latest on true
+  left join lateral (
+    select count(*)::integer as unread_count
+    from public.messages unread
+    where unread.conversation_id = mine.conversation_id
+      and unread.sender_id <> (select auth.uid())
+      and unread.created_at > mine.last_read_at
+  ) unread on true
   where mine.user_id = (select auth.uid())
     and not exists (
       select 1
@@ -565,6 +579,28 @@ as $$
         and not participant.allow_messages
     )
   order by coalesce(latest.created_at, now()) desc;
+$$;
+
+create or replace function public.mark_conversation_read(p_conversation_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  update public.conversation_members
+  set last_read_at = clock_timestamp()
+  where conversation_id = p_conversation_id
+    and user_id = (select auth.uid());
+
+  if not found then
+    raise exception 'Conversation not found or access denied.';
+  end if;
+end;
 $$;
 
 create or replace function public.list_my_friend_requests()
@@ -864,6 +900,7 @@ revoke all on function public.send_friend_request(uuid) from public, anon;
 revoke all on function public.respond_to_friend_request(uuid, boolean) from public, anon;
 revoke all on function public.get_or_create_conversation(uuid) from public, anon;
 revoke all on function public.list_my_conversations() from public, anon;
+revoke all on function public.mark_conversation_read(uuid) from public, anon;
 revoke all on function public.list_my_friend_requests() from public, anon;
 revoke all on function public.capture_friendship_notifications() from public, anon;
 revoke all on function public.capture_message_notifications() from public, anon;
@@ -883,6 +920,7 @@ grant execute on function public.send_friend_request(uuid) to authenticated;
 grant execute on function public.respond_to_friend_request(uuid, boolean) to authenticated;
 grant execute on function public.get_or_create_conversation(uuid) to authenticated;
 grant execute on function public.list_my_conversations() to authenticated;
+grant execute on function public.mark_conversation_read(uuid) to authenticated;
 grant execute on function public.list_my_friend_requests() to authenticated;
 grant execute on function public.list_my_notifications(integer, timestamptz, uuid) to authenticated;
 grant execute on function public.delete_my_notification(uuid) to authenticated;
@@ -905,6 +943,65 @@ set public = false,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'munu-voice-notes',
+  'munu-voice-notes',
+  false,
+  10485760,
+  array['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Conversation members can read voice notes" on storage.objects;
+create policy "Conversation members can read voice notes"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'munu-voice-notes'
+    and case
+      when cardinality(storage.foldername(name)) = 2
+        and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then public.is_conversation_member((storage.foldername(name))[1]::uuid, (select auth.uid()))
+      else false
+    end
+  );
+
+drop policy if exists "Members can upload their conversation voice notes" on storage.objects;
+create policy "Members can upload their conversation voice notes"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'munu-voice-notes'
+    and case
+      when cardinality(storage.foldername(name)) = 2
+        and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (storage.foldername(name))[2] = (select auth.uid())::text
+      then public.is_conversation_member((storage.foldername(name))[1]::uuid, (select auth.uid()))
+      else false
+    end
+  );
+
+drop policy if exists "Members can delete unused conversation voice notes" on storage.objects;
+create policy "Members can delete unused conversation voice notes"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'munu-voice-notes'
+    and case
+      when cardinality(storage.foldername(name)) = 2
+        and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (storage.foldername(name))[2] = (select auth.uid())::text
+      then public.is_conversation_member((storage.foldername(name))[1]::uuid, (select auth.uid()))
+        and not exists (
+          select 1
+          from public.messages
+          where conversation_id = (storage.foldername(name))[1]::uuid
+            and body = 'voice-note:' || name
+        )
+      else false
+    end
+  );
 create extension if not exists pg_cron;
 create extension if not exists pg_net with schema extensions;
 create schema if not exists vault;

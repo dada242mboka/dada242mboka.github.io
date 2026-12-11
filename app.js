@@ -51,6 +51,7 @@ const state = {
   allowMessages: true,
   theme: "light",
   conversationWallpapers: Object.create(null),
+  activeConversationId: null,
   location: null,
   locationStatus: "idle",
   locationError: "",
@@ -350,17 +351,33 @@ const englishText = {
   "Durée et droits :": "Retention and your rights:",
   "dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à": "In the final service, data should be kept only as long as necessary and then deleted in line with applicable obligations. To request access, correction or deletion of data, or withdraw consent, email",
   "Données et stockage :": "Data and storage:",
-  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
+  "les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Les notes vocales des discussions sont stockées dans un espace privé et accessibles uniquement aux membres de la conversation. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.": "Accounts, profiles, friendships and messages are stored in the Supabase project associated with Munu. Published photos and videos are stored privately and automatically deleted 24 hours after upload; posts and links to the media are also removed. Profile photos are not covered by this automatic deletion. Voice notes in chats are stored privately and accessible only to members of that conversation. If you allow location access, your coordinates are processed for nearby discovery and are never shown to other members. They are deleted when you sign out, and coordinates older than 10 minutes are automatically purged. Other members receive only your distance and approximate direction. The hosting region depends on the Supabase project configuration. Images and fonts loaded from other services may send technical data to those services.",
   "Actualités :": "News:",
   "les titres, extraits et liens d’images d’actualité sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis à GNews, RFI et YouTube via Supabase pour rechercher ces contenus. Les termes saisis dans la recherche YouTube sont également transmis à YouTube via Supabase; aucun identifiant de compte, message ou position n’est inclus dans ces requêtes. Les images et extraits sont fournis par les éditeurs.": "News headlines, excerpts and images are cached in Supabase for 24 hours and then automatically deleted. Selected interests and language are sent to GNews, RFI and YouTube through Supabase to find content. Search terms entered in YouTube search are also sent to YouTube through Supabase; account identifiers, messages and location are not included in these requests. Images and excerpts are provided by publishers.",
   "Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.": "This information is a draft, not legal advice. Before launch, it must be reviewed and completed with the official publisher, hosting provider, retention periods and actual data processing activities.",
   "© 2026 Munu app. Tous droits réservés.": "© 2026 Munu app. All rights reserved.",
   "Choisissez un fond d’écran différent pour chaque conversation.": "Choose a different wallpaper for each chat.",
   "Classique": "Classic",
-  "Lavande": "Lavender",
-  "Coucher de soleil": "Sunset",
-  "Océan": "Ocean",
-  "Forêt": "Forest",
+  "Munu Sauge": "Munu Sage",
+  "Munu Lavande": "Munu Lavender",
+  "Munu Pêche": "Munu Peach",
+  "Munu Ciel": "Munu Sky",
+  "Thème de la discussion": "Chat theme",
+  "Choisir un thème pour cette discussion.": "Choose a theme for this chat.",
+  "Afficher le profil": "View profile",
+  "Plus d’options": "More options",
+  "Messages non lus : ": "Unread messages: ",
+  "Note vocale": "Voice note",
+  "L’enregistrement audio est vide.": "The audio recording is empty.",
+  "Enregistrer une note vocale": "Record a voice note",
+  "Arrêter et envoyer la note vocale": "Stop and send voice note",
+  "Enregistrement…": "Recording…",
+  "Téléversement de la note vocale...": "Uploading voice note...",
+  "Note vocale indisponible": "Voice note unavailable",
+  "Votre navigateur ne prend pas en charge l’enregistrement audio.": "Your browser does not support audio recording.",
+  "Impossible d’accéder au microphone : ": "Could not access the microphone: ",
+  "Impossible d’envoyer la note vocale : ": "Could not send voice note: ",
+  "Impossible de marquer cette discussion comme lue : ": "Could not mark this chat as read: ",
   "À proximité · en ligne": "Nearby · online",
   "Fond d’écran": "Wallpaper",
   "Aujourd’hui": "Today",
@@ -390,10 +407,10 @@ const englishText = {
   "Choisir la langue d’utilisation de l’application": "Choose the language used in the app",
   "Anglais": "English",
   "Fond : Classique": "Wallpaper: Classic",
-  "Fond : Lavande": "Wallpaper: Lavender",
-  "Fond : Coucher de soleil": "Wallpaper: Sunset",
-  "Fond : Océan": "Wallpaper: Ocean",
-  "Fond : Forêt": "Wallpaper: Forest",
+  "Fond : Munu Sauge": "Wallpaper: Munu Sage",
+  "Fond : Munu Lavande": "Wallpaper: Munu Lavender",
+  "Fond : Munu Pêche": "Wallpaper: Munu Peach",
+  "Fond : Munu Ciel": "Wallpaper: Munu Sky",
   "Curieuse du quartier · toujours partante pour découvrir une bonne adresse 🌿": "Curious about the neighborhood · always up for discovering a new spot 🌿",
   "Vos amis acceptés peuvent voir vos réels.": "Only your accepted friends can see your reels.",
   "Publier un réel": "Post a reel",
@@ -598,7 +615,10 @@ function icon(name, size = 22) {
     reels: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8 6 4-6 4zM4 8h16M8 3l3 5m5-5 3 5"/>',
     profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     plane: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
     chat: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',
+    more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/>',
     globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>',
     grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
@@ -637,10 +657,10 @@ const people = [
 
 const wallpaperOptions = [
   { id: "classic", name: "Classique" },
-  { id: "lavender", name: "Lavande" },
-  { id: "sunset", name: "Coucher de soleil" },
-  { id: "ocean", name: "Océan" },
-  { id: "forest", name: "Forêt" }
+  { id: "munu-sage", name: "Munu Sauge" },
+  { id: "munu-lavender", name: "Munu Lavande" },
+  { id: "munu-peach", name: "Munu Pêche" },
+  { id: "munu-sky", name: "Munu Ciel" }
 ];
 
 function shell(content, extra = "") {
@@ -1094,6 +1114,7 @@ function dashboard() {
     </main>
   `);
   startNotificationListener();
+  void refreshMessagesUnreadBadge();
   document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
     clearViewedProfile();
     state.profileReturnConversation = null;
@@ -1114,7 +1135,9 @@ function dashboardHeader() {
   return `<header class="dashboard-header">
     ${brandMarkup()}
     <div class="header-actions">
-      <button class="icon-btn" id="messages" aria-label="Messagerie">${icon("plane")}</button>
+      <button class="icon-btn messages-icon-btn" id="messages" aria-label="Messagerie">
+        ${icon("plane")}<span class="messages-unread-badge" id="messages-unread-badge" hidden></span>
+      </button>
       <button class="icon-btn notification-dot" id="header-notifications" aria-label="Notifications">${icon("bell")}</button>
     </div>
   </header>`;
@@ -2365,7 +2388,14 @@ function startNotificationListener() {
       table: "messages"
     }, event => {
       if (event.new.sender_id !== state.user.id) {
-        showSystemNotification("messages");
+        if (String(state.activeConversationId) === String(event.new.conversation_id)) {
+          void markConversationRead(event.new.conversation_id).then(() => refreshMessagesUnreadBadge());
+        } else {
+          showSystemNotification("messages");
+          void refreshMessagesUnreadBadge();
+        }
+      } else {
+        void refreshMessagesUnreadBadge();
       }
     })
     .on("postgres_changes", {
@@ -3471,6 +3501,8 @@ async function signOut() {
     }
   }
   state.user = null;
+  state.activeConversationId = null;
+  state.conversationWallpapers = Object.create(null);
   state.location = null;
   state.nearbyProfiles = [];
   state.gender = "";
@@ -3570,13 +3602,158 @@ function openAbout() {
         <p><strong>Utilisation :</strong> ces données servent à créer et afficher le profil, proposer des personnes dans un rayon pouvant aller jusqu’à 2 km, permettre les échanges, gérer les préférences et protéger la communauté. La géolocalisation doit être demandée avec autorisation; la position exacte ne doit pas être affichée publiquement.</p>
         <p><strong>Mineurs :</strong> l’âge minimum est de 15 ans. Les paramètres de visibilité des 15–17 ans doivent être respectés. Munu ne doit pas utiliser leurs données à des fins de publicité ciblée.</p>
         <p><strong>Durée et droits :</strong> dans le service final, les données ne devraient être conservées que le temps nécessaire, puis supprimées selon les obligations applicables. Pour demander l’accès, la rectification ou la suppression de données, ou retirer un consentement, écrivez à <a href="mailto:contact@munu-app.com">contact@munu-app.com</a>.</p>
-        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
+        <p><strong>Données et stockage :</strong> les comptes, profils, relations d’amitié et messages sont enregistrés dans le projet Supabase associé à Munu. Les photos publiées et vidéos sont conservées dans un stockage privé et supprimées automatiquement 24 heures après leur téléversement; les publications et les liens vers les médias sont également supprimés. Les photos de profil ne sont pas concernées par cette suppression automatique. Les notes vocales des discussions sont stockées dans un espace privé et accessibles uniquement aux membres de la conversation. Si vous autorisez la géolocalisation, vos coordonnées sont traitées pour la découverte à proximité; elles ne sont jamais affichées aux autres membres. Elles sont supprimées à la déconnexion et les coordonnées de plus de 10 minutes sont nettoyées automatiquement. Les autres membres ne reçoivent que la distance et une direction approximative. La région d’hébergement dépend de la configuration du projet Supabase. Les images et polices chargées depuis d’autres services peuvent transmettre des données techniques à ces services.</p>
         <p><strong>Actualités :</strong> les titres, extraits et images sont mis en cache dans Supabase pendant 24 heures puis supprimés automatiquement. Les centres d’intérêt et la langue choisie sont transmis aux sources d’actualité via Supabase (GNews, ou le flux RSS de RFI pour la musique en français); aucun identifiant de compte, message ou position n’est inclus. Les articles s’ouvrent sur leur source originale.</p>
       </div>
     </details>
     <p class="legal-draft-notice">Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.</p>
     <p class="about-copyright">© 2026 Munu app. Tous droits réservés.</p>
   `);
+}
+
+function getConversationWallpaper(conversationId) {
+  const key = String(conversationId);
+  const saved = state.conversationWallpapers[key]
+    || (state.user && localStorage.getItem(`munu-chat-theme-${state.user.id}-${key}`));
+  return wallpaperOptions.some(option => option.id === saved) ? saved : "classic";
+}
+
+function saveConversationWallpaper(conversationId, wallpaperId) {
+  const key = String(conversationId);
+  state.conversationWallpapers[key] = wallpaperId;
+  if (state.user) {
+    localStorage.setItem(`munu-chat-theme-${state.user.id}-${key}`, wallpaperId);
+  }
+}
+
+function updateMessagesUnreadBadge(conversations) {
+  const unreadTotal = conversations.reduce((total, conversation) => {
+    const count = Number(conversation.unread_count) || 0;
+    return total + Math.max(0, count);
+  }, 0);
+  const button = document.querySelector("#messages");
+  const badge = document.querySelector("#messages-unread-badge");
+  if (!button || !badge) return;
+
+  badge.hidden = unreadTotal === 0;
+  badge.textContent = String(unreadTotal);
+  button.setAttribute("aria-label", unreadTotal
+    ? `${translateText("Messagerie")}, ${translateText("Messages non lus : ")}${unreadTotal}`
+    : translateText("Messagerie"));
+}
+
+async function refreshMessagesUnreadBadge() {
+  if (!supabaseClient || !state.user) return;
+  try {
+    const { data, error } = await supabaseClient.rpc("list_my_conversations");
+    if (error) {
+      console.error("Could not refresh unread message counts:", error);
+      return;
+    }
+    const conversations = Array.isArray(data) ? data : [];
+    updateMessagesUnreadBadge(conversations);
+    const list = document.querySelector("#conversation-list");
+    if (list) await renderConversationList(list, conversations);
+  } catch (error) {
+    console.error("Could not refresh unread message counts:", error);
+  }
+}
+
+async function markConversationRead(conversationId) {
+  try {
+    const { error } = await supabaseClient.rpc("mark_conversation_read", {
+      p_conversation_id: conversationId
+    });
+    if (error) {
+      console.error("Could not mark conversation as read:", error);
+      return error;
+    }
+    return null;
+  } catch (error) {
+    console.error("Could not mark conversation as read:", error);
+    return error;
+  }
+}
+
+function getConversationPreview(body) {
+  if (!body) return translateText("Démarrer la conversation");
+  return body.startsWith("voice-note:") ? translateText("Note vocale") : body;
+}
+
+async function renderConversationList(container, conversations) {
+  if (!container.isConnected) return;
+  if (!conversations.length) {
+    container.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Ajoutez un ami et acceptez sa demande pour commencer à discuter."))}</p>`;
+    return;
+  }
+
+  let people;
+  try {
+    people = await Promise.all(conversations.map(async conversation => ({
+      ...conversation,
+      avatarUrl: await resolveAvatarUrl(conversation.avatar_url) || avatar(conversation.display_name)
+    })));
+  } catch (error) {
+    if (container.isConnected) {
+      container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    }
+    return;
+  }
+  if (!container.isConnected) return;
+
+  container.innerHTML = people.map(conversation => {
+    const unreadCount = Math.max(0, Number(conversation.unread_count) || 0);
+    return `<button class="chat-row" data-conversation="${escapeHTML(conversation.conversation_id)}">
+      <img src="${escapeHTML(conversation.avatarUrl)}" alt="">
+      <span class="chat-row-copy">
+        <strong>${escapeHTML(conversation.display_name)}</strong>
+        <span class="chat-row-preview">${escapeHTML(getConversationPreview(conversation.last_message))}</span>
+      </span>
+      ${unreadCount ? `<span class="chat-unread-count" aria-label="${escapeHTML(translateText("Messages non lus : "))}${unreadCount}">${unreadCount}</span>` : ""}
+      <span class="chat-row-chevron" aria-hidden="true">›</span>
+    </button>`;
+  }).join("");
+
+  container.querySelectorAll("[data-conversation]").forEach(button => {
+    button.onclick = () => {
+      const person = people.find(item => String(item.conversation_id) === button.dataset.conversation);
+      if (!person) return;
+      const listModal = container.closest(".modal-backdrop");
+      if (listModal) listModal.remove();
+      void openConversation({
+        id: person.other_user_id,
+        name: person.display_name,
+        avatarUrl: person.avatarUrl,
+        seed: person.display_name
+      }, person.conversation_id);
+    };
+  });
+}
+
+function openConversationThemePicker(conversationId, thread) {
+  const selectedWallpaper = getConversationWallpaper(conversationId);
+  const modal = createModal("Thème de la discussion", `
+    <p class="theme-description">Choisir un thème pour cette discussion.</p>
+    <div class="wallpaper-theme-options">
+      ${wallpaperOptions.map(option => `
+        <button class="wallpaper-theme-option ${selectedWallpaper === option.id ? "selected" : ""}"
+          data-wallpaper="${option.id}" aria-pressed="${selectedWallpaper === option.id}">
+          <span class="wallpaper-theme-preview wallpaper-${option.id}"></span>
+          <strong>${escapeHTML(option.name)}</strong>
+        </button>
+      `).join("")}
+    </div>`);
+  modal.classList.add("wallpaper-picker-backdrop");
+  modal.querySelector(".modal").classList.add("wallpaper-picker-modal");
+  modal.querySelector(".modal-grip").remove();
+  modal.querySelectorAll("[data-wallpaper]").forEach(button => {
+    button.onclick = () => {
+      const selected = button.dataset.wallpaper;
+      saveConversationWallpaper(conversationId, selected);
+      thread.className = `message-thread wallpaper-${selected}`;
+      modal.remove();
+    };
+  });
 }
 
 async function openDiscussionSettings() {
@@ -3604,18 +3781,18 @@ async function openDiscussionSettings() {
     return;
   }
   container.innerHTML = conversations.map((person, index) => {
-    const wallpaperId = state.conversationWallpapers[person.display_name] || "classic";
+    const wallpaperId = getConversationWallpaper(person.conversation_id);
     const wallpaper = wallpaperOptions.find(option => option.id === wallpaperId) || wallpaperOptions[0];
     return `<div class="discussion-setting-row">
       <img src="${escapeHTML(person.avatarUrl)}" alt="">
-      <span><strong>${escapeHTML(person.display_name)}</strong><small>Fond : ${wallpaper.name}</small></span>
+      <span><strong>${escapeHTML(person.display_name)}</strong><small>${escapeHTML(translateText(`Fond : ${wallpaper.name}`))}</small></span>
       <button class="small-btn" data-discussion="${index}">Modifier</button>
     </div>`;
   }).join("");
   container.querySelectorAll("[data-discussion]").forEach(button => button.onclick = () => {
     const person = conversations[Number(button.dataset.discussion)];
     modal.remove();
-    openConversation({
+    void openConversation({
       id: person.other_user_id,
       name: person.display_name,
       avatarUrl: person.avatarUrl,
@@ -3635,23 +3812,28 @@ async function openConversation(person, conversationId = null) {
     }
     conversationId = data;
   }
-  const wallpaperId = state.conversationWallpapers[person.name] || "classic";
+  if (state.activeChatChannel) {
+    supabaseClient.removeChannel(state.activeChatChannel);
+    state.activeChatChannel = null;
+  }
+
+  const wallpaperId = getConversationWallpaper(conversationId);
   const modal = createModal(person.name, `
-    <button class="conversation-contact chat-profile-link" type="button" aria-label="${escapeHTML(translateText("Voir le profil de"))} ${escapeHTML(person.name)}">
+    <div class="conversation-contact">
       <img src="${escapeHTML(personAvatar(person))}" alt="">
       <span><strong>${escapeHTML(person.name)}</strong><small>Messages privés</small></span>
-    </button>
-    <div class="wallpaper-control">
-      <strong>Fond d’écran</strong>
-      <div class="wallpaper-choices" role="group" aria-label="Choisir le fond d’écran de la discussion avec ${escapeHTML(person.name)}">
-        ${wallpaperOptions.map(option => `
-          <button class="wallpaper-choice wallpaper-${option.id} ${wallpaperId === option.id ? "selected" : ""}"
-            data-wallpaper="${option.id}" aria-label="${option.name}" aria-pressed="${wallpaperId === option.id}" title="${option.name}"></button>
-        `).join("")}
+    </div>
+    <div class="chat-more-wrap">
+      <button class="chat-more-button" type="button" aria-label="Plus d’options" aria-haspopup="menu" aria-expanded="false">${icon("more", 21)}</button>
+      <div class="chat-more-menu" role="menu" aria-label="Plus d’options" hidden>
+        <button type="button" role="menuitem" data-chat-action="profile">Afficher le profil</button>
+        <button type="button" role="menuitem" data-chat-action="theme">Thème de la discussion</button>
       </div>
     </div>
     <div class="message-thread wallpaper-${wallpaperId}" id="message-thread"><p class="scan-empty-copy">Chargement des messages...</p></div>
+    <p class="chat-compose-status" id="chat-compose-status" role="status" aria-live="polite"></p>
     <form class="chat-compose" id="chat-compose">
+      <button class="chat-record-btn" id="chat-record-voice" type="button" aria-label="Enregistrer une note vocale" title="Enregistrer une note vocale">${icon("mic", 20)}</button>
       <input id="chat-message" maxlength="4000" placeholder="Écrire un message..." required>
       <button class="chat-send-btn" type="submit" aria-label="Envoyer le message" title="Envoyer le message">${icon("plane", 20)}</button>
     </form>`);
@@ -3661,27 +3843,173 @@ async function openConversation(person, conversationId = null) {
   const header = modal.querySelector(".modal-heading");
   header.classList.add("chat-header");
   header.querySelector("h2").remove();
-  header.insertBefore(modal.querySelector(".conversation-contact"), header.querySelector(".modal-close"));
+  const contact = modal.querySelector(".conversation-contact");
+  const menuWrap = modal.querySelector(".chat-more-wrap");
+  header.insertBefore(contact, header.querySelector(".modal-close"));
+  header.insertBefore(menuWrap, header.querySelector(".modal-close"));
   document.body.classList.add("chat-open");
+
   const thread = modal.querySelector(".message-thread");
-  modal.querySelectorAll(".wallpaper-choice").forEach(button => button.onclick = () => {
-    const selected = button.dataset.wallpaper;
-    state.conversationWallpapers[person.name] = selected;
-    thread.className = `message-thread wallpaper-${selected}`;
-    modal.querySelectorAll(".wallpaper-choice").forEach(option => {
-      const isSelected = option.dataset.wallpaper === selected;
-      option.classList.toggle("selected", isSelected);
-      option.setAttribute("aria-pressed", String(isSelected));
-    });
-  });
+  const composeStatus = modal.querySelector("#chat-compose-status");
+  const moreButton = modal.querySelector(".chat-more-button");
+  const moreMenu = modal.querySelector(".chat-more-menu");
+  const voiceButton = modal.querySelector("#chat-record-voice");
+  let voiceRecorder = null;
+  let voiceStream = null;
+  let voiceChunks = [];
+  let recordingClock = null;
+  let recordingStartedAt = 0;
+  let discardRecording = false;
+  state.activeConversationId = conversationId;
+
+  const releaseVoiceStream = () => {
+    if (!voiceStream) return;
+    voiceStream.getTracks().forEach(track => track.stop());
+    voiceStream = null;
+  };
+  const resetVoiceButton = () => {
+    voiceButton.innerHTML = icon("mic", 20);
+    voiceButton.classList.remove("recording");
+    voiceButton.setAttribute("aria-label", translateText("Enregistrer une note vocale"));
+    voiceButton.title = translateText("Enregistrer une note vocale");
+    voiceButton.disabled = false;
+  };
+  const updateRecordingStatus = () => {
+    const elapsed = Math.floor((Date.now() - recordingStartedAt) / 1000);
+    const duration = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
+    composeStatus.textContent = `${translateText("Enregistrement…")} ${duration}`;
+  };
+  const sendVoiceNote = async (blob, mimeType) => {
+    composeStatus.textContent = translateText("Téléversement de la note vocale...");
+    try {
+      const extension = mimeType === "audio/mp4" ? "m4a"
+        : mimeType === "audio/ogg" ? "ogg"
+          : mimeType === "audio/mpeg" ? "mp3"
+            : mimeType === "audio/wav" ? "wav" : "webm";
+      const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+      const path = `${conversationId}/${state.user.id}/${fileName}`;
+      const storage = supabaseClient.storage.from("munu-voice-notes");
+      const { error: uploadError } = await storage.upload(path, blob, {
+        contentType: mimeType,
+        cacheControl: "3600",
+        upsert: false
+      });
+      if (uploadError) throw uploadError;
+
+      const { error: messageError } = await supabaseClient.from("messages").insert({
+        conversation_id: conversationId,
+        sender_id: state.user.id,
+        body: `voice-note:${path}`
+      });
+      if (messageError) {
+        const { error: cleanupError } = await storage.remove([path]);
+        if (cleanupError) {
+          console.error("Could not remove an unreferenced voice note:", cleanupError);
+        }
+        throw messageError;
+      }
+
+      composeStatus.textContent = "";
+      await loadConversationMessages(conversationId, thread);
+      await refreshMessagesUnreadBadge();
+    } catch (error) {
+      console.error("Could not send voice note:", error);
+      composeStatus.textContent = translateText("Impossible d’envoyer la note vocale : ") + error.message;
+    }
+  };
+  const startVoiceRecording = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+      composeStatus.textContent = translateText("Votre navigateur ne prend pas en charge l’enregistrement audio.");
+      return;
+    }
+    voiceButton.disabled = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!modal.isConnected) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      voiceStream = stream;
+      voiceChunks = [];
+      const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"]
+        .find(type => typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(type));
+      voiceRecorder = mimeType
+        ? new MediaRecorder(voiceStream, { mimeType })
+        : new MediaRecorder(voiceStream);
+      voiceRecorder.ondataavailable = event => {
+        if (event.data && event.data.size) voiceChunks.push(event.data);
+      };
+      voiceRecorder.onstop = async () => {
+        const stoppedRecorder = voiceRecorder;
+        const audioType = (stoppedRecorder.mimeType || "audio/webm").split(";")[0];
+        const blob = new Blob(voiceChunks, { type: audioType });
+        const shouldDiscard = discardRecording;
+        discardRecording = false;
+        voiceRecorder = null;
+        voiceChunks = [];
+        if (recordingClock) clearInterval(recordingClock);
+        recordingClock = null;
+        releaseVoiceStream();
+        resetVoiceButton();
+        if (shouldDiscard) {
+          composeStatus.textContent = "";
+          return;
+        }
+        if (!blob.size) {
+          composeStatus.textContent = translateText("L’enregistrement audio est vide.");
+          return;
+        }
+        await sendVoiceNote(blob, audioType);
+      };
+      voiceRecorder.start();
+      recordingStartedAt = Date.now();
+      updateRecordingStatus();
+      recordingClock = setInterval(updateRecordingStatus, 1000);
+      voiceButton.innerHTML = icon("stop", 18);
+      voiceButton.classList.add("recording");
+      voiceButton.setAttribute("aria-label", translateText("Arrêter et envoyer la note vocale"));
+      voiceButton.title = translateText("Arrêter et envoyer la note vocale");
+      voiceButton.disabled = false;
+    } catch (error) {
+      releaseVoiceStream();
+      resetVoiceButton();
+      composeStatus.textContent = translateText("Impossible d’accéder au microphone : ") + error.message;
+    }
+  };
+
   const closeChat = () => {
+    if (voiceRecorder && voiceRecorder.state === "recording") {
+      discardRecording = true;
+      voiceRecorder.stop();
+    } else {
+      releaseVoiceStream();
+    }
+    if (recordingClock) clearInterval(recordingClock);
+    recordingClock = null;
     document.body.classList.remove("chat-open");
+    if (String(state.activeConversationId) === String(conversationId)) {
+      state.activeConversationId = null;
+    }
     if (state.activeChatChannel) {
       supabaseClient.removeChannel(state.activeChatChannel);
       state.activeChatChannel = null;
     }
+    void refreshMessagesUnreadBadge();
   };
-  modal.querySelector(".chat-profile-link").onclick = () => {
+
+  moreButton.onclick = () => {
+    const isOpening = moreMenu.hidden;
+    moreMenu.hidden = !isOpening;
+    moreButton.setAttribute("aria-expanded", String(isOpening));
+  };
+  modal.addEventListener("click", event => {
+    if (event.target === modal) closeChat();
+    if (!event.target.closest(".chat-more-wrap")) {
+      moreMenu.hidden = true;
+      moreButton.setAttribute("aria-expanded", "false");
+    }
+  });
+  modal.querySelector('[data-chat-action="profile"]').onclick = () => {
     const nearbyProfile = state.nearbyProfiles.find(profile => String(profile.id) === String(person.id));
     const profile = {
       ...(nearbyProfile || {}),
@@ -3705,8 +4033,19 @@ async function openConversation(person, conversationId = null) {
     modal.remove();
     openFriendProfile(profile);
   };
+  modal.querySelector('[data-chat-action="theme"]').onclick = () => {
+    moreMenu.hidden = true;
+    moreButton.setAttribute("aria-expanded", "false");
+    openConversationThemePicker(conversationId, thread);
+  };
   modal.querySelector(".modal-close").addEventListener("click", closeChat);
-  modal.addEventListener("click", event => { if (event.target === modal) closeChat(); });
+  voiceButton.onclick = () => {
+    if (voiceRecorder && voiceRecorder.state === "recording") {
+      voiceRecorder.stop();
+      return;
+    }
+    void startVoiceRecording();
+  };
   modal.querySelector("#chat-compose").onsubmit = async event => {
     event.preventDefault();
     const input = modal.querySelector("#chat-message");
@@ -3723,7 +4062,14 @@ async function openConversation(person, conversationId = null) {
     }
     input.value = "";
     await loadConversationMessages(conversationId, thread);
+    await refreshMessagesUnreadBadge();
   };
+
+  const readError = await markConversationRead(conversationId);
+  if (readError) {
+    composeStatus.textContent = translateText("Impossible de marquer cette discussion comme lue : ") + readError.message;
+  }
+  await refreshMessagesUnreadBadge();
   await loadConversationMessages(conversationId, thread);
   if (!modal.isConnected) return;
   state.activeChatChannel = supabaseClient
@@ -3733,7 +4079,7 @@ async function openConversation(person, conversationId = null) {
       schema: "public",
       table: "messages",
       filter: `conversation_id=eq.${conversationId}`
-    }, () => loadConversationMessages(conversationId, thread))
+    }, () => void loadConversationMessages(conversationId, thread))
     .subscribe();
 }
 
@@ -3746,11 +4092,29 @@ async function loadConversationMessages(conversationId, container) {
     container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
     return;
   }
-  container.innerHTML = data.map(message => `
-    <div class="message-bubble ${message.sender_id === state.user.id ? "outgoing" : "incoming"}">
-      ${escapeHTML(message.body)}
+  const messages = await Promise.all(data.map(async message => {
+    let bodyMarkup;
+    if (message.body.startsWith("voice-note:")) {
+      const path = message.body.slice("voice-note:".length);
+      const { data: signedUrl, error: signedUrlError } = await supabaseClient.storage
+        .from("munu-voice-notes")
+        .createSignedUrl(path, 86400);
+      if (signedUrlError) {
+        console.error("Could not load a voice note:", signedUrlError);
+        bodyMarkup = `<span>${escapeHTML(translateText("Note vocale indisponible"))}</span>`;
+      } else {
+        bodyMarkup = `<audio class="voice-note-player" controls preload="metadata" aria-label="${escapeHTML(translateText("Note vocale"))}" src="${escapeHTML(signedUrl.signedUrl)}"></audio>`;
+      }
+    } else {
+      bodyMarkup = escapeHTML(message.body);
+    }
+    const audioClass = message.body.startsWith("voice-note:") ? "audio-message" : "";
+    return `<div class="message-bubble ${message.sender_id === state.user.id ? "outgoing" : "incoming"} ${audioClass}">
+      ${bodyMarkup}
       <small>${new Date(message.created_at).toLocaleTimeString(state.language === "en" ? "en" : "fr", { hour: "2-digit", minute: "2-digit" })}</small>
-    </div>`).join("") || '<p class="scan-empty-copy">Aucun message. Envoyez le premier !</p>';
+    </div>`;
+  }));
+  container.innerHTML = messages.join("") || `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun message. Envoyez le premier !"))}</p>`;
   container.scrollTop = container.scrollHeight;
 }
 
@@ -3778,41 +4142,25 @@ function applyTheme() {
 
 async function openMessages() {
   const modal = createModal("Messages", '<div id="conversation-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>');
+  modal.classList.add("messages-fullscreen");
+  modal.querySelector(".modal").classList.add("messages-modal");
+  modal.querySelector(".modal-grip").remove();
+  modal.querySelector(".modal-heading").classList.add("messages-header");
+  document.body.classList.add("chat-open");
+  const closeMessages = () => document.body.classList.remove("chat-open");
+  modal.querySelector(".modal-close").addEventListener("click", closeMessages);
+  modal.addEventListener("click", event => {
+    if (event.target === modal) closeMessages();
+  });
   const container = modal.querySelector("#conversation-list");
   const { data, error } = await supabaseClient.rpc("list_my_conversations");
   if (error) {
     container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
     return;
   }
-  if (!data.length) {
-    container.innerHTML = '<p class="scan-empty-copy">Ajoutez un ami et acceptez sa demande pour commencer à discuter.</p>';
-    return;
-  }
-  let conversations;
-  try {
-    conversations = await Promise.all(data.map(async conversation => ({
-      ...conversation,
-      avatarUrl: await resolveAvatarUrl(conversation.avatar_url) || avatar(conversation.display_name)
-    })));
-  } catch (avatarError) {
-    container.innerHTML = `<p class="scan-error">${escapeHTML(avatarError.message)}</p>`;
-    return;
-  }
-  container.innerHTML = conversations.map(conversation => `
-    <button class="chat-row" data-conversation="${escapeHTML(conversation.conversation_id)}" data-user="${escapeHTML(conversation.other_user_id)}">
-      <img src="${escapeHTML(conversation.avatarUrl)}" alt="">
-      <span class="chat-row-copy"><strong>${escapeHTML(conversation.display_name)}</strong><span>${escapeHTML(conversation.last_message || "Démarrer la conversation")}</span></span><span>›</span>
-    </button>`).join("");
-  container.querySelectorAll("[data-conversation]").forEach(button => button.onclick = () => {
-    const person = conversations.find(item => item.conversation_id === button.dataset.conversation);
-    modal.remove();
-    openConversation({
-      id: person.other_user_id,
-      name: person.display_name,
-      avatarUrl: person.avatarUrl,
-      seed: person.display_name
-    }, person.conversation_id);
-  });
+  const conversations = Array.isArray(data) ? data : [];
+  updateMessagesUnreadBadge(conversations);
+  await renderConversationList(container, conversations);
 }
 
 async function initializeMunu() {
