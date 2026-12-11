@@ -413,16 +413,16 @@ button { cursor: pointer; }
 .chat-row strong { display: block; }
 .chat-row span { color: var(--muted); font-size: 12px; }
 
-.profile-topbar { min-height: 34px; display: flex; align-items: center; justify-content: space-between; margin: 0 1px 18px; }
-.profile-topbar > strong { font: 800 18px "Manrope", sans-serif; letter-spacing: -.4px; }
+.profile-topbar { min-height: 40px; display: flex; align-items: center; justify-content: flex-end; margin: 0 1px 8px; }
 .profile-top-actions { display: flex; align-items: center; gap: 12px; }
-.profile-tool-btn { display: grid; place-items: center; padding: 2px; color: var(--ink); background: transparent; border: 0; }
-.profile-tool-btn.create-post-btn { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; font-size: 24px; line-height: 1; }
+.profile-tool-btn { display: grid; width: 40px; height: 40px; place-items: center; padding: 2px; color: var(--ink); background: transparent; border: 0; }
 .munu-profile { margin: -2px -16px 0; }
-.profile-overview { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 16px; padding: 2px 20px 0; }
-.profile-avatar-wrap { width: 92px; height: 92px; border: 2px solid var(--green); border-radius: 50%; padding: 3px; background: var(--surface); }
+.profile-overview { display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: start; gap: 12px; padding: 2px 20px 0; }
+.profile-overview-info { min-width: 0; }
+.profile-username { display: block; margin-top: -3px; overflow-wrap: anywhere; font: 800 17px "Manrope", sans-serif; letter-spacing: -.3px; }
+.profile-avatar-wrap { width: 92px; height: 92px; border-radius: 50%; padding: 3px; background: linear-gradient(135deg, #c42a89 0%, #f45b52 40%, #ffad34 68%, #7046ba 100%); }
 .profile-avatar-wrap img { display: block; width: 100%; height: 100%; object-fit: cover; border: 2px solid var(--surface); border-radius: 50%; background: var(--sage); }
-.profile-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.profile-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .profile-stat { display: grid; gap: 3px; text-align: center; }
 .profile-stat strong { font-size: 19px; }
 .profile-stat span { font-size: 11px; color: var(--muted); }
@@ -444,17 +444,14 @@ button { cursor: pointer; }
 .friend-list-item img { width: 48px; height: 48px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; background: var(--sage); }
 .friend-list-item strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .friend-list-item > span { color: var(--muted); font-size: 24px; }
-.profile-bio { padding: 14px 20px 0; }
-.munu-profile .profile-bio .profile-tags { justify-content: flex-start; }
-.profile-bio > strong { font-size: 13px; }
-.profile-bio p { margin: 4px 0 6px; font-size: 13px; line-height: 1.45; }
+.profile-bio { padding: 12px 20px 0; }
+.profile-bio p { margin: 0 0 4px; font-size: 13px; line-height: 1.45; }
+.profile-display-name { color: var(--muted); font-size: 11px; }
 .profile-distance { color: var(--muted); font-size: 12px; }
 .friend-profile .profile-bio { padding: 14px 16px 0; }
 .profile-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .profile-tags span { background: var(--sage); color: var(--green-dark); border-radius: 999px; padding: 6px 9px; font-size: 10px; font-weight: 800; }
-.profile-action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 20px 4px; }
-.profile-edit-btn { height: 38px; border: 0; border-radius: 8px; background: var(--sage); color: var(--ink); font-size: 12px; font-weight: 800; }
-.profile-publish-action { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 40px); min-height: 40px; margin: 10px 20px 0; border: 1px solid var(--line); border-radius: 10px; color: var(--green-dark); background: var(--surface); font-size: 12px; font-weight: 800; }
+.profile-publish-action { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 40px); min-height: 40px; margin: 18px 20px 90px; border: 1px solid var(--line); border-radius: 10px; color: var(--green-dark); background: var(--surface); font-size: 12px; font-weight: 800; }
 .profile-publish-action:hover { border-color: var(--green); background: var(--sage); }
 .profile-publish-action span { font-size: 18px; line-height: 1; }
 .profile-tabs { display: grid; grid-template-columns: repeat(2, 1fr); height: 42px; border-top: 1px solid var(--line); }

@@ -603,6 +603,7 @@ function icon(name, size = 22) {
     globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>',
     grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
     heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 1.9Z"/>'
   };
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
@@ -2791,37 +2792,33 @@ function profileView() {
   const name = escapeHTML(state.profileName);
   const bio = escapeHTML(state.profileBio);
   return `<div class="profile-topbar">
-      <strong>${name.toLowerCase().replace(/\s+/g, "_")}</strong>
       <div class="profile-top-actions">
-        <button class="profile-tool-btn create-post-btn" type="button" aria-label="Publier une photo"><span aria-hidden="true">+</span></button>
-        <button class="profile-tool-btn" id="profile-settings" aria-label="Paramètres du profil">${icon("settings", 21)}</button>
+        <button class="profile-tool-btn" id="profile-settings" type="button" aria-label="Paramètres du profil">${icon("menu", 24)}</button>
       </div>
     </div>
     <section class="munu-profile">
       <div class="profile-overview">
-        <div class="profile-avatar-wrap"><img src="${escapeHTML(profilePhoto())}" alt="Photo de ${name}"></div>
-        <div class="profile-stats">
-          <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
-          <button class="profile-stat profile-friends-stat" id="profile-friends" type="button" aria-label="Voir mes amis">
-            <strong>${state.friendCount}</strong><span>amis</span>
-          </button>
+        <div class="profile-overview-info">
+          <strong class="profile-username">${name.toLowerCase().replace(/\s+/g, "_")}</strong>
+          <div class="profile-stats">
+            <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
+            <button class="profile-stat profile-friends-stat" id="profile-friends" type="button" aria-label="Voir mes amis">
+              <strong>${state.friendCount}</strong><span>amis</span>
+            </button>
+          </div>
         </div>
+        <div class="profile-avatar-wrap"><img src="${escapeHTML(profilePhoto())}" alt="Photo de ${name}"></div>
       </div>
       <div class="profile-bio">
-        <strong>${name}, ${state.birth ? getAge(state.birth) : 26} ans</strong>
         <p>${bio}</p>
-        <div class="profile-tags">${state.interests.slice(0,5).map(i => `<span>${escapeHTML(i)}</span>`).join("")}</div>
+        <span class="profile-display-name">${name}, ${state.birth ? getAge(state.birth) : 26} ans</span>
       </div>
-      <div class="profile-action-row">
-        <button class="profile-edit-btn" id="edit-profile">Modifier le profil</button>
-        <button class="profile-edit-btn" id="open-profile-settings">Paramètres</button>
-      </div>
-      <button class="profile-publish-action" id="profile-publish-photo" type="button"><span aria-hidden="true">+</span> Publier une photo</button>
       <div class="profile-tabs" role="tablist" aria-label="Publications du profil">
         <button type="button" role="tab" data-profile-tab="posts" aria-controls="profile-content" aria-selected="${state.profileTab === "posts"}" class="${state.profileTab === "posts" ? "active" : ""}" aria-label="Publications">${icon("grid", 21)}</button>
         <button type="button" role="tab" data-profile-tab="reels" aria-controls="profile-content" aria-selected="${state.profileTab === "reels"}" class="${state.profileTab === "reels" ? "active" : ""}" aria-label="Réels">${icon("reels", 21)}</button>
       </div>
       <div class="profile-content" id="profile-content" role="tabpanel" aria-live="polite"></div>
+      <button class="profile-publish-action" id="profile-publish-photo" type="button"><span aria-hidden="true">+</span> Publier une photo</button>
     </section>`;
 }
 
@@ -2893,10 +2890,7 @@ function bindProfileActions(view) {
     state.dashboardView = "friends";
     renderDashboardView();
   };
-  view.querySelector("#edit-profile").onclick = openProfileEditor;
   view.querySelector("#profile-settings").onclick = openProfileSettings;
-  view.querySelector("#open-profile-settings").onclick = openProfileSettings;
-  view.querySelector(".create-post-btn").onclick = () => openPhotoPostComposer(view);
   view.querySelector("#profile-publish-photo").onclick = () => openPhotoPostComposer(view);
   view.querySelectorAll("[data-profile-tab]").forEach(button => {
     button.onclick = () => selectProfileTab(view, button.dataset.profileTab);
