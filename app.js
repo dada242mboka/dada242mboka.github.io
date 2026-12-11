@@ -58,6 +58,7 @@ const state = {
   locationWatchId: null,
   activeChatChannel: null,
   notificationChannel: null,
+  notificationHistoryRequestId: 0,
   newsRefreshTimer: null,
   newsPendingRetries: 0,
   youtubeSearchRequestId: 0,
@@ -202,6 +203,26 @@ const englishText = {
   "ans": "years old",
   "Notifications": "Notifications",
   "Demandes d’amis": "Friend requests",
+  "Votre activité récente": "Your recent activity",
+  "Options des notifications": "Notification options",
+  "Effacer l’historique": "Clear history",
+  "Effacer toutes les notifications ? Les messages et demandes d’amis ne seront pas supprimés.": "Clear all notifications? Messages and friend requests will not be deleted.",
+  "Masquer cette notification de votre historique ? Le message ou la demande ne sera pas supprimé.": "Hide this notification from your history? The message or request will not be deleted.",
+  "Demande d’ami acceptée": "Friend request accepted",
+  "Demande d’ami refusée": "Friend request declined",
+  "vous a envoyé une demande d’ami.": "sent you a friend request.",
+  "a accepté votre demande d’ami.": "accepted your friend request.",
+  "a refusé votre demande d’ami.": "declined your friend request.",
+  "vous a envoyé un message.": "sent you a message.",
+  "Ouvrir les messages": "Open messages",
+  "Aucune notification pour le moment.": "No notifications yet.",
+  "Chargement des notifications...": "Loading notifications...",
+  "Impossible de charger les notifications : ": "Could not load notifications: ",
+  "Le service de notifications a renvoyé une réponse invalide.": "The notification service returned an invalid response.",
+  "Le service de notifications a renvoyé un curseur invalide.": "The notification service returned an invalid cursor.",
+  "Impossible de supprimer la notification : ": "Could not delete notification: ",
+  "Impossible d’effacer les notifications : ": "Could not clear notifications: ",
+  "Notification introuvable.": "Notification not found.",
   "Paramètres des notifications": "Notification settings",
   "Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.": "Choose which alerts you want to receive while Munu is open.",
   "Notifications du navigateur": "Browser notifications",
@@ -223,9 +244,6 @@ const englishText = {
   "Vous avez reçu une nouvelle demande d’ami.": "You received a new friend request.",
   "Nouveau message": "New message",
   "Vous avez reçu un nouveau message.": "You received a new message.",
-  "Chargement des demandes...": "Loading requests...",
-  "Aucune demande d’ami pour le moment.": "No friend requests yet.",
-  "vous a envoyé une demande d’ami": "sent you a friend request",
   "Accepter": "Accept",
   "Ajouter": "Add friend",
   "Demande envoyée": "Request sent",
@@ -1157,7 +1175,8 @@ function renderDashboardView() {
   }
   if (state.dashboardView === "notifications") {
     view.innerHTML = notificationsView();
-    loadFriendRequests();
+    bindNotificationActions(view);
+    loadNotificationHistory(view);
   }
   if (state.dashboardView === "reels") {
     view.innerHTML = reelsView();
@@ -2070,8 +2089,209 @@ function stopNearbyWatch() {
 }
 
 function notificationsView() {
-  return `<div class="view-title"><h2>Notifications</h2><span>Demandes d’amis</span></div>
-    <div id="friend-requests"><p class="scan-empty-copy">Chargement des demandes...</p></div>`;
+  return `<header class="notifications-topbar">
+      <div><h2>Notifications</h2><p>Votre activité récente</p></div>
+      <div class="notification-menu-wrap">
+        <button class="notification-more-btn" id="notifications-menu-toggle" type="button"
+          aria-label="Options des notifications" aria-haspopup="menu" aria-expanded="false">⋯</button>
+        <div class="notification-menu" id="notifications-menu" role="menu" hidden>
+          <button type="button" role="menuitem" id="clear-notifications">Effacer l’historique</button>
+        </div>
+      </div>
+    </header>
+    <p class="notification-page-status" id="notifications-status" role="status"></p>
+    <div class="notification-history" id="notification-history" aria-live="polite">
+      <p class="scan-empty-copy">Chargement des notifications...</p>
+    </div>`;
+}
+
+function bindNotificationActions(view) {
+  const menuButton = view.querySelector("#notifications-menu-toggle");
+  const menu = view.querySelector("#notifications-menu");
+  const clearButton = view.querySelector("#clear-notifications");
+  const status = view.querySelector("#notifications-status");
+  menuButton.onclick = event => {
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+    menuButton.setAttribute("aria-expanded", String(!menu.hidden));
+  };
+  view.onclick = event => {
+    if (!event.target.closest(".notification-menu-wrap")) closeNotificationMenus(view);
+  };
+  clearButton.onclick = async () => {
+    menu.hidden = true;
+    menuButton.setAttribute("aria-expanded", "false");
+    if (!window.confirm(translateText("Effacer toutes les notifications ? Les messages et demandes d’amis ne seront pas supprimés."))) return;
+    clearButton.disabled = true;
+    status.textContent = "";
+    try {
+      const { error } = await supabaseClient.rpc("delete_my_notifications");
+      if (error) throw error;
+      await loadNotificationHistory(view);
+    } catch (error) {
+      status.textContent = translateText("Impossible d’effacer les notifications : ") + error.message;
+    } finally {
+      if (clearButton.isConnected) clearButton.disabled = false;
+    }
+  };
+}
+
+function closeNotificationMenus(container) {
+  container.querySelectorAll(".notification-menu").forEach(menu => {
+    menu.hidden = true;
+    const button = menu.parentElement.querySelector(".notification-more-btn");
+    if (button) button.setAttribute("aria-expanded", "false");
+  });
+}
+
+function renderNotificationItem(notification) {
+  const name = notification.display_name || translateText("Membre");
+  const type = notification.event_type;
+  const status = notification.friendship_status;
+  let message = "";
+  if (type === "friend_request") {
+    message = translateText("vous a envoyé une demande d’ami.");
+  } else if (type === "friend_request_accepted") {
+    message = translateText("a accepté votre demande d’ami.");
+  } else if (type === "friend_request_rejected") {
+    message = translateText("a refusé votre demande d’ami.");
+  } else if (type === "message") {
+    message = translateText("vous a envoyé un message.");
+  }
+
+  const timestamp = Date.parse(notification.created_at);
+  const date = Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat(state.language === "en" ? "en-US" : "fr-FR", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    }).format(new Date(timestamp))
+    : "";
+  const requestStatus = type === "friend_request" && status === "accepted"
+    ? `<span class="notification-state">${escapeHTML(translateText("Demande d’ami acceptée"))}</span>`
+    : type === "friend_request" && status === "rejected"
+      ? `<span class="notification-state">${escapeHTML(translateText("Demande d’ami refusée"))}</span>`
+      : "";
+  const requestAction = type === "friend_request" && status === "pending" && notification.friendship_id
+    ? `<button class="small-btn notification-accept-btn" type="button" data-friendship-id="${escapeHTML(notification.friendship_id)}">${escapeHTML(translateText("Accepter"))}</button>`
+    : "";
+  const messageAction = type === "message"
+    ? `<button class="small-btn notification-open-messages" type="button">${escapeHTML(translateText("Ouvrir les messages"))}</button>`
+    : "";
+  return `<article class="notification-card">
+      <img class="notification-avatar" src="${escapeHTML(notification.avatarUrl)}" alt="">
+      <div class="notification-copy">
+        <p><strong>${escapeHTML(name)}</strong> ${escapeHTML(message)}</p>
+        ${date ? `<time datetime="${escapeHTML(notification.created_at)}">${escapeHTML(date)}</time>` : ""}
+        ${requestStatus}
+        <div class="notification-actions">${requestAction}${messageAction}</div>
+        <p class="notification-action-status" role="status"></p>
+      </div>
+      <div class="notification-menu-wrap">
+        <button class="notification-more-btn notification-item-more" type="button"
+          aria-label="${escapeHTML(translateText("Options des notifications"))}" aria-haspopup="menu" aria-expanded="false">⋯</button>
+        <div class="notification-menu" role="menu" hidden>
+          <button class="notification-delete-btn" type="button" role="menuitem"
+            data-notification-id="${escapeHTML(notification.notification_id)}">${escapeHTML(translateText("Supprimer"))}</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+async function loadNotificationHistory(view = document.querySelector("#view")) {
+  const container = view && view.querySelector("#notification-history");
+  if (!container) return;
+  const requestId = ++state.notificationHistoryRequestId;
+  container.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des notifications..."))}</p>`;
+  try {
+    const notifications = [];
+    let beforeCreatedAt = null;
+    let beforeId = null;
+    while (true) {
+      const { data, error } = await supabaseClient.rpc("list_my_notifications", {
+        p_limit: 500,
+        p_before_created_at: beforeCreatedAt,
+        p_before_id: beforeId
+      });
+      if (error) throw error;
+      if (!Array.isArray(data)) throw new Error(translateText("Le service de notifications a renvoyé une réponse invalide."));
+      notifications.push(...data);
+      if (data.length < 500) break;
+      const lastNotification = data[data.length - 1];
+      if (!lastNotification.created_at || !lastNotification.notification_id) {
+        throw new Error(translateText("Le service de notifications a renvoyé un curseur invalide."));
+      }
+      beforeCreatedAt = lastNotification.created_at;
+      beforeId = lastNotification.notification_id;
+    }
+    if (requestId !== state.notificationHistoryRequestId || !container.isConnected) return;
+    if (!notifications.length) {
+      container.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune notification pour le moment."))}</p>`;
+      return;
+    }
+    const avatarPromises = new Map();
+    const notificationsWithAvatars = await Promise.all(notifications.map(async notification => {
+      const name = notification.display_name || translateText("Membre");
+      const cacheKey = notification.actor_id || name;
+      if (!avatarPromises.has(cacheKey)) {
+        avatarPromises.set(
+          cacheKey,
+          resolveAvatarUrl(notification.avatar_url).then(url => url || avatar(name))
+        );
+      }
+      return {
+        ...notification,
+        display_name: name,
+        avatarUrl: await avatarPromises.get(cacheKey)
+      };
+    }));
+    if (requestId !== state.notificationHistoryRequestId || !container.isConnected) return;
+    container.innerHTML = notificationsWithAvatars.map(renderNotificationItem).join("");
+    container.querySelectorAll(".notification-more-btn").forEach(button => {
+      button.onclick = event => {
+        event.stopPropagation();
+        const menu = button.parentElement.querySelector(".notification-menu");
+        const shouldOpen = menu.hidden;
+        closeNotificationMenus(view);
+        menu.hidden = !shouldOpen;
+        button.setAttribute("aria-expanded", String(shouldOpen));
+      };
+    });
+    container.querySelectorAll(".notification-delete-btn").forEach(button => {
+      button.onclick = async () => {
+        const card = button.closest(".notification-card");
+        const status = card.querySelector(".notification-action-status");
+        if (!window.confirm(translateText("Masquer cette notification de votre historique ? Le message ou la demande ne sera pas supprimé."))) return;
+        button.disabled = true;
+        status.textContent = "";
+        closeNotificationMenus(view);
+        try {
+          const { data: deleted, error } = await supabaseClient.rpc("delete_my_notification", {
+            p_notification_id: button.dataset.notificationId
+          });
+          if (error) throw error;
+          if (!deleted) throw new Error(translateText("Notification introuvable."));
+          await loadNotificationHistory(view);
+        } catch (error) {
+          status.textContent = translateText("Impossible de supprimer la notification : ") + error.message;
+          button.disabled = false;
+        }
+      };
+    });
+    container.querySelectorAll(".notification-accept-btn").forEach(button => {
+      button.onclick = () => respondToFriendRequest(button.dataset.friendshipId, true);
+    });
+    container.querySelectorAll(".notification-open-messages").forEach(button => {
+      button.onclick = () => openMessages();
+    });
+    container.onclick = event => {
+      if (!event.target.closest(".notification-menu-wrap")) closeNotificationMenus(container);
+    };
+    translateDom(container);
+  } catch (error) {
+    if (requestId === state.notificationHistoryRequestId && container.isConnected) {
+      container.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les notifications : ") + error.message)}</p>`;
+    }
+  }
 }
 
 function notificationPreferenceKey() {
@@ -2096,7 +2316,8 @@ function saveNotificationPreferences(preferences) {
 
 function showSystemNotification(type) {
   const preferences = readNotificationPreferences();
-  if (!preferences.enabled || !preferences[type] || !document.hidden || Notification.permission !== "granted") return;
+  if (typeof Notification === "undefined" || !window.isSecureContext ||
+      !preferences.enabled || !preferences[type] || !document.hidden || Notification.permission !== "granted") return;
 
   const isFriendRequest = type === "friendRequests";
   const notification = new Notification(translateText(isFriendRequest ? "Nouvelle demande d’ami" : "Nouveau message"), {
@@ -2116,9 +2337,7 @@ function showSystemNotification(type) {
 }
 
 function startNotificationListener() {
-  if (!state.user || !supabaseClient || typeof Notification === "undefined" || !window.isSecureContext) return;
-  const preferences = readNotificationPreferences();
-  if (!preferences.enabled || Notification.permission !== "granted" || state.notificationChannel) return;
+  if (!state.user || !supabaseClient || state.notificationChannel) return;
 
   state.notificationChannel = supabaseClient
     .channel(`munu-notifications-${state.user.id}`)
@@ -2128,14 +2347,26 @@ function startNotificationListener() {
       table: "friendships",
       filter: `addressee_id=eq.${state.user.id}`
     }, event => {
-      if (event.new.status === "pending") showSystemNotification("friendRequests");
+      if (event.new && event.new.status === "pending") showSystemNotification("friendRequests");
     })
     .on("postgres_changes", {
       event: "INSERT",
       schema: "public",
       table: "messages"
     }, event => {
-      if (event.new.sender_id !== state.user.id) showSystemNotification("messages");
+      if (event.new.sender_id !== state.user.id) {
+        showSystemNotification("messages");
+      }
+    })
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "user_notifications",
+      filter: `user_id=eq.${state.user.id}`
+    }, () => {
+      if (state.dashboardView === "notifications") {
+        loadNotificationHistory(document.querySelector("#view"));
+      }
     })
     .subscribe((status, error) => {
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
@@ -2148,39 +2379,6 @@ function stopNotificationListener() {
   if (!state.notificationChannel || !supabaseClient) return;
   supabaseClient.removeChannel(state.notificationChannel);
   state.notificationChannel = null;
-}
-
-async function loadFriendRequests() {
-  const container = document.querySelector("#friend-requests");
-  if (!container) return;
-  const { data, error } = await supabaseClient.rpc("list_my_friend_requests");
-  if (error) {
-    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
-    return;
-  }
-  if (!data.length) {
-    container.innerHTML = '<p class="scan-empty-copy">Aucune demande d’ami pour le moment.</p>';
-    return;
-  }
-  let requests;
-  try {
-    requests = await Promise.all(data.map(async request => ({
-      ...request,
-      avatarUrl: await resolveAvatarUrl(request.avatar_url) || avatar(request.display_name)
-    })));
-  } catch (error) {
-    container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
-    return;
-  }
-  container.innerHTML = requests.map(request => `
-    <div class="section-card">
-      <img src="${escapeHTML(request.avatarUrl)}" alt="${escapeHTML(request.display_name)}">
-      <div><strong>${escapeHTML(request.display_name)}</strong><span>vous a envoyé une demande d’ami</span></div>
-      <button class="small-btn accept-request" data-id="${escapeHTML(request.friendship_id)}">Accepter</button>
-    </div>`).join("");
-  container.querySelectorAll(".accept-request").forEach(button => {
-    button.onclick = () => respondToFriendRequest(button.dataset.id, true);
-  });
 }
 
 async function sendFriendRequest(profileId) {
@@ -2209,7 +2407,7 @@ async function respondToFriendRequest(friendshipId, accepted) {
     return;
   }
   state.friendCount = friendCount || 0;
-  if (state.dashboardView === "notifications") loadFriendRequests();
+  if (state.dashboardView === "notifications") loadNotificationHistory(document.querySelector("#view"));
   if (state.dashboardView === "search") scanNearby();
   if (state.dashboardView === "profile") renderDashboardView();
 }
@@ -2599,13 +2797,15 @@ function profileView() {
         <button class="profile-tool-btn" id="profile-settings" aria-label="Paramètres du profil">${icon("settings", 21)}</button>
       </div>
     </div>
-    <section class="instagram-profile">
-      <div class="profile-summary">
+    <section class="munu-profile">
+      <div class="profile-overview">
         <div class="profile-avatar-wrap"><img src="${escapeHTML(profilePhoto())}" alt="Photo de ${name}"></div>
-        <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
-        <button class="profile-stat profile-friends-stat" id="profile-friends" type="button" aria-label="Voir mes amis">
-          <strong>${state.friendCount}</strong><span>amis</span>
-        </button>
+        <div class="profile-stats">
+          <div class="profile-stat"><strong class="profile-post-count">—</strong><span>publications</span></div>
+          <button class="profile-stat profile-friends-stat" id="profile-friends" type="button" aria-label="Voir mes amis">
+            <strong>${state.friendCount}</strong><span>amis</span>
+          </button>
+        </div>
       </div>
       <div class="profile-bio">
         <strong>${name}, ${state.birth ? getAge(state.birth) : 26} ans</strong>
@@ -2617,10 +2817,6 @@ function profileView() {
         <button class="profile-edit-btn" id="open-profile-settings">Paramètres</button>
       </div>
       <button class="profile-publish-action" id="profile-publish-photo" type="button"><span aria-hidden="true">+</span> Publier une photo</button>
-      <div class="profile-highlights">
-        <button class="highlight" id="profile-my-reels" type="button"><span class="highlight-cover">${icon("reels", 21)}</span><small>Mes réels</small></button>
-        <button class="highlight" id="profile-theme"><span class="highlight-cover">${icon("settings", 21)}</span><small>Apparence</small></button>
-      </div>
       <div class="profile-tabs" role="tablist" aria-label="Publications du profil">
         <button type="button" role="tab" data-profile-tab="posts" aria-controls="profile-content" aria-selected="${state.profileTab === "posts"}" class="${state.profileTab === "posts" ? "active" : ""}" aria-label="Publications">${icon("grid", 21)}</button>
         <button type="button" role="tab" data-profile-tab="reels" aria-controls="profile-content" aria-selected="${state.profileTab === "reels"}" class="${state.profileTab === "reels" ? "active" : ""}" aria-label="Réels">${icon("reels", 21)}</button>
@@ -2700,10 +2896,8 @@ function bindProfileActions(view) {
   view.querySelector("#edit-profile").onclick = openProfileEditor;
   view.querySelector("#profile-settings").onclick = openProfileSettings;
   view.querySelector("#open-profile-settings").onclick = openProfileSettings;
-  view.querySelector("#profile-theme").onclick = openThemeSettings;
   view.querySelector(".create-post-btn").onclick = () => openPhotoPostComposer(view);
   view.querySelector("#profile-publish-photo").onclick = () => openPhotoPostComposer(view);
-  view.querySelector("#profile-my-reels").onclick = () => selectProfileTab(view, "reels", true);
   view.querySelectorAll("[data-profile-tab]").forEach(button => {
     button.onclick = () => selectProfileTab(view, button.dataset.profileTab);
   });
@@ -3220,8 +3414,7 @@ function openNotificationSettings() {
       saveNotificationPreferences(preferences);
       friendRequests.disabled = !preferences.enabled;
       messages.disabled = !preferences.enabled;
-      if (preferences.enabled) startNotificationListener();
-      else stopNotificationListener();
+      startNotificationListener();
     } catch (error) {
       alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
     }
