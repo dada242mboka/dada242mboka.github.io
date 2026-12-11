@@ -432,6 +432,12 @@ button { cursor: pointer; }
 .chat-unread-count { min-width: 21px; height: 21px; display: grid; flex: 0 0 auto; place-items: center; padding: 0 5px; border-radius: 99px; color: #fff; background: var(--green); font-size: 11px; font-weight: 800; line-height: 1; }
 .chat-row-chevron { color: var(--muted); font-size: 24px; line-height: 1; }
 .chat-row:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; border-radius: 12px; }
+.friend-picker-list { display: grid; }
+.friend-picker-row { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; }
+.friend-picker-row img { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; background: var(--sage); }
+.friend-picker-row strong { flex: 1; font-size: 13px; }
+.friend-picker-row > span { color: var(--muted); font-size: 24px; }
+.friend-picker-row:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; border-radius: 12px; }
 
 .profile-topbar { min-height: 40px; display: flex; align-items: center; justify-content: flex-end; margin: 0 1px 8px; }
 .profile-top-actions { display: flex; align-items: center; gap: 12px; }
@@ -626,6 +632,9 @@ button { cursor: pointer; }
 .thread-date { align-self: center; color: var(--muted); font-size: 10px; }
 .message-bubble { max-width: 82%; padding: 9px 12px; border-radius: 16px; font-size: 12px; line-height: 1.4; }
 .message-bubble.audio-message { width: min(280px, 82%); }
+.message-bubble.media-message { max-width: min(82%, 290px); padding: 6px; overflow: hidden; }
+.chat-image-message, .chat-video-message { display: block; width: min(100%, 280px); max-height: 42vh; border-radius: 11px; object-fit: contain; background: rgba(0, 0, 0, .08); }
+.message-bubble.media-message small { padding: 0 4px; }
 .message-bubble small { display: block; margin-top: 4px; font-size: 9px; opacity: .7; text-align: right; }
 .message-bubble.incoming { align-self: flex-start; background: var(--surface); color: var(--ink); border-bottom-left-radius: 5px; }
 .message-bubble.outgoing { align-self: flex-end; background: var(--green); color: #fff; border-bottom-right-radius: 5px; }
@@ -640,11 +649,15 @@ button { cursor: pointer; }
 .chat-fullscreen .conversation-contact strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-fullscreen .modal-close { flex: 0 0 40px; width: 40px; height: 40px; }
 .chat-fullscreen .message-thread { flex: 1 1 auto; min-height: 0; max-height: none; margin: 0; border-radius: 0; }
-.chat-fullscreen .chat-compose { flex: 0 0 auto; align-items: center; gap: 9px; margin: 0; padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--surface); }
+.chat-fullscreen .chat-compose { flex: 0 0 auto; align-items: center; gap: 5px; margin: 0; padding: 10px 10px max(10px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--surface); }
 .chat-fullscreen .chat-compose input { height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--cream); font: inherit; outline: none; }
 .chat-fullscreen .chat-compose input:focus { border-color: var(--green); }
 .chat-fullscreen .chat-compose-status { flex: 0 0 auto; margin: 0; padding: 6px 16px 0; color: var(--muted); background: var(--surface); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .chat-compose-status:empty { display: none; }
+.chat-tool-btn { display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--green-dark); background: transparent; }
+.chat-tool-btn:hover { background: var(--sage); }
+.chat-tool-btn:disabled { opacity: .5; }
+.chat-tool-btn:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 .chat-record-btn { display: grid; flex: 0 0 42px; width: 42px; height: 42px; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--green-dark); background: var(--sage); }
 .chat-record-btn.recording { color: #fff; background: #d94343; animation: chat-record-pulse 1.2s ease-in-out infinite; }
 .chat-record-btn:disabled { opacity: .6; }
@@ -653,6 +666,19 @@ button { cursor: pointer; }
 .chat-send-btn { display: grid; flex: 0 0 48px; width: 48px; height: 48px; place-items: center; border: 0; border-radius: 50%; color: #fff; background: var(--green); }
 .chat-send-btn:hover { background: var(--green-dark); }
 .chat-send-btn:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+.chat-compose button:disabled { cursor: not-allowed; opacity: .55; }
+.chat-camera-backdrop { z-index: 120; }
+.chat-camera-modal { width: min(430px, 100%); max-height: min(90vh, 850px); overflow-y: auto; }
+.chat-camera-preview { width: 100%; overflow: hidden; border-radius: 16px; background: #101411; }
+.chat-camera-preview video { display: block; width: 100%; max-height: 58vh; aspect-ratio: 3 / 4; object-fit: cover; }
+.chat-camera-modes { display: flex; justify-content: center; gap: 8px; margin: 14px 0 10px; }
+.chat-camera-modes button { min-width: 84px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--cream); font: inherit; font-size: 12px; }
+.chat-camera-modes button.selected { border-color: var(--green); color: #fff; background: var(--green); }
+.chat-camera-modes button:disabled { opacity: .55; }
+.chat-camera-hint { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.4; text-align: center; }
+.chat-camera-capture { width: 100%; min-height: 46px; }
+.chat-camera-status { min-height: 16px; margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.chat-camera-status:empty { display: none; }
 body.chat-open { overflow: hidden; }
 :root[data-theme="dark"] .message-thread.wallpaper-classic { background: #29332d; }
 :root[data-theme="dark"] .wallpaper-classic { background: #29332d; }
@@ -723,11 +749,16 @@ body.chat-open { overflow: hidden; }
 }
 
 .modal-backdrop.messages-fullscreen { display: flex; align-items: stretch; padding: 0; background: var(--surface); }
-.messages-fullscreen .messages-modal { display: flex; flex-direction: column; width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border-radius: 0; }
+.messages-fullscreen .messages-modal { position: relative; display: flex; flex-direction: column; width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border-radius: 0; }
 .messages-fullscreen .messages-header { flex: 0 0 auto; justify-content: space-between; margin: 0; padding: max(12px, env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 1px solid var(--line); }
-.messages-fullscreen .messages-header h2 { margin: 0; }
+.messages-fullscreen .messages-header .brand { margin-right: auto; }
+.messages-fullscreen .messages-header .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+.messages-fullscreen .messages-header .brand-name { font-size: 18px; }
 .messages-fullscreen .modal-close { flex: 0 0 40px; width: 40px; height: 40px; }
-.messages-fullscreen #conversation-list { flex: 1 1 auto; overflow-y: auto; padding: 8px 18px max(16px, env(safe-area-inset-bottom, 0px)); }
+.messages-fullscreen #conversation-list { flex: 1 1 auto; overflow-y: auto; padding: 8px 18px max(96px, calc(80px + env(safe-area-inset-bottom, 0px))); }
+.messages-compose-fab { position: absolute; right: 22px; bottom: max(22px, env(safe-area-inset-bottom, 0px)); z-index: 3; width: 58px; height: 58px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: var(--green); box-shadow: 0 8px 22px rgba(20, 35, 29, .22); }
+.messages-compose-fab:hover { background: var(--green-dark); transform: translateY(-1px); }
+.messages-compose-fab:focus-visible { outline: 3px solid var(--green-dark); outline-offset: 3px; }
 .modal-backdrop.wallpaper-picker-backdrop { z-index: 110; display: flex; align-items: flex-end; padding: 0; }
 .wallpaper-picker-backdrop .wallpaper-picker-modal { width: min(430px, 100%); max-height: 82vh; overflow-y: auto; margin: 0 auto; border-radius: 24px 24px 0 0; }
 

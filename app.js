@@ -140,6 +140,37 @@ const englishText = {
   "Impossible de traiter cette demande : ": "Could not process this request: ",
   "Impossible d’actualiser le nombre d’amis : ": "Could not refresh the friend count: ",
   "Impossible d’ouvrir cette discussion : ": "Could not open this chat: ",
+  "Impossible de charger la liste d’amis : ": "Could not load your friends: ",
+  "Nouvelle discussion": "New chat",
+  "Choisir un ami": "Choose a friend",
+  "Chargement de vos amis...": "Loading your friends...",
+  "Ajoutez un ami pour commencer une discussion.": "Add a friend to start a chat.",
+  "Joindre un média": "Attach media",
+  "Ouvrir la caméra": "Open camera",
+  "Caméra": "Camera",
+  "Mode de capture": "Capture mode",
+  "Photo": "Photo",
+  "Vidéo": "Video",
+  "Prendre une photo": "Take a photo",
+  "Enregistrer la vidéo": "Record video",
+  "Arrêter et envoyer": "Stop and send",
+  "Les vidéos durent au maximum 60 secondes et ne peuvent pas dépasser 25 Mo.": "Videos may be up to 60 seconds and 25 MB.",
+  "Enregistrement vidéo...": "Recording video...",
+  "Préparation du média...": "Preparing media...",
+  "Téléversement du média...": "Uploading media...",
+  "Photo partagée": "Photo shared",
+  "Vidéo partagée": "Video shared",
+  "Média indisponible": "Media unavailable",
+  "Impossible d’envoyer le média : ": "Could not send media: ",
+  "Ce type de fichier n’est pas pris en charge.": "This file type is not supported.",
+  "Le fichier est vide.": "The file is empty.",
+  "Le fichier dépasse la limite de 25 Mo.": "The file exceeds the 25 MB limit.",
+  "Votre navigateur ne prend pas en charge l’accès à la caméra.": "Your browser does not support camera access.",
+  "Impossible d’accéder à la caméra : ": "Could not access the camera: ",
+  "La caméra n’est pas prête.": "The camera is not ready.",
+  "La photo n’a pas pu être créée.": "The photo could not be created.",
+  "Le navigateur ne permet pas l’enregistrement vidéo.": "This browser does not support video recording.",
+  "L’accès au microphone est nécessaire pour enregistrer une vidéo.": "Microphone access is required to record video.",
   "Impossible de charger le profil : ": "Could not load profile: ",
   "Message non envoyé : ": "Message not sent: ",
   "Impossible d’effacer votre position : ": "Could not clear your location: ",
@@ -664,6 +695,9 @@ function icon(name, size = 22) {
     plane: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    paperclip: '<path d="m21.4 11.1-8.5 8.5a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 4.9 4.9l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
+    camera: '<path d="M14 4h-4L8 6H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
     chat: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>',
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/>',
@@ -4057,9 +4091,77 @@ async function markConversationRead(conversationId) {
   }
 }
 
+const conversationMediaExtensions = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov"
+};
+const maxConversationMediaBytes = 25 * 1024 * 1024;
+
+async function sendConversationMedia(conversationId, file, composeStatus, thread, controls) {
+  const mimeType = String(file.type || "").split(";")[0].toLowerCase();
+  const kind = mimeType.startsWith("image/") ? "image" : mimeType.startsWith("video/") ? "video" : "";
+  const extension = conversationMediaExtensions[mimeType];
+  if (!kind || !extension) {
+    composeStatus.textContent = translateText("Ce type de fichier n’est pas pris en charge.");
+    return false;
+  }
+  if (!file.size) {
+    composeStatus.textContent = translateText("Le fichier est vide.");
+    return false;
+  }
+  if (file.size > maxConversationMediaBytes) {
+    composeStatus.textContent = translateText("Le fichier dépasse la limite de 25 Mo.");
+    return false;
+  }
+
+  controls.forEach(control => { control.disabled = true; });
+  composeStatus.textContent = translateText("Téléversement du média...");
+  const path = `${conversationId}/${state.user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+  const storage = supabaseClient.storage.from("munu-chat-media");
+  try {
+    const { error: uploadError } = await storage.upload(path, file, {
+      contentType: mimeType,
+      cacheControl: "3600",
+      upsert: false
+    });
+    if (uploadError) throw uploadError;
+
+    const { error: messageError } = await supabaseClient.from("messages").insert({
+      conversation_id: conversationId,
+      sender_id: state.user.id,
+      body: `media-message:${kind}:${path}`
+    });
+    if (messageError) {
+      const { error: cleanupError } = await storage.remove([path]);
+      if (cleanupError) console.error("Could not remove an unreferenced chat media file:", cleanupError);
+      throw messageError;
+    }
+
+    composeStatus.textContent = "";
+    await loadConversationMessages(conversationId, thread);
+    await refreshMessagesUnreadBadge();
+    return true;
+  } catch (error) {
+    console.error("Could not send conversation media:", error);
+    composeStatus.textContent = translateText("Impossible d’envoyer le média : ") + error.message;
+    return false;
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+
 function getConversationPreview(body) {
   if (!body) return translateText("Démarrer la conversation");
-  return body.startsWith("voice-note:") ? translateText("Note vocale") : body;
+  if (body.startsWith("voice-note:")) return translateText("Note vocale");
+  if (body.startsWith("media-message:image:")) return translateText("Photo partagée");
+  if (body.startsWith("media-message:video:")) return translateText("Vidéo partagée");
+  return body;
 }
 
 async function renderConversationList(container, conversations) {
@@ -4215,6 +4317,9 @@ async function openConversation(person, conversationId = null) {
     <div class="message-thread wallpaper-${wallpaperId}" id="message-thread"><p class="scan-empty-copy">Chargement des messages...</p></div>
     <p class="chat-compose-status" id="chat-compose-status" role="status" aria-live="polite"></p>
     <form class="chat-compose" id="chat-compose">
+      <input id="chat-media-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime" hidden>
+      <button class="chat-tool-btn" id="chat-attach-media" type="button" aria-label="Joindre un média" title="Joindre un média">${icon("paperclip", 20)}</button>
+      <button class="chat-tool-btn" id="chat-open-camera" type="button" aria-label="Ouvrir la caméra" title="Ouvrir la caméra">${icon("camera", 20)}</button>
       <button class="chat-record-btn" id="chat-record-voice" type="button" aria-label="Enregistrer une note vocale" title="Enregistrer une note vocale">${icon("mic", 20)}</button>
       <input id="chat-message" maxlength="4000" placeholder="Écrire un message..." required>
       <button class="chat-send-btn" type="submit" aria-label="Envoyer le message" title="Envoyer le message">${icon("plane", 20)}</button>
@@ -4236,12 +4341,19 @@ async function openConversation(person, conversationId = null) {
   const moreButton = modal.querySelector(".chat-more-button");
   const moreMenu = modal.querySelector(".chat-more-menu");
   const voiceButton = modal.querySelector("#chat-record-voice");
+  const mediaInput = modal.querySelector("#chat-media-file");
+  const attachMediaButton = modal.querySelector("#chat-attach-media");
+  const cameraButton = modal.querySelector("#chat-open-camera");
+  const composeInput = modal.querySelector("#chat-message");
+  const sendButton = modal.querySelector(".chat-send-btn");
+  const mediaControls = [attachMediaButton, cameraButton, voiceButton, composeInput, sendButton, mediaInput];
   let voiceRecorder = null;
   let voiceStream = null;
   let voiceChunks = [];
   let recordingClock = null;
   let recordingStartedAt = 0;
   let discardRecording = false;
+  let closeCameraModal = null;
   state.activeConversationId = conversationId;
 
   const releaseVoiceStream = () => {
@@ -4298,6 +4410,209 @@ async function openConversation(person, conversationId = null) {
       console.error("Could not send voice note:", error);
       composeStatus.textContent = translateText("Impossible d’envoyer la note vocale : ") + error.message;
     }
+  };
+  const openConversationCamera = async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      composeStatus.textContent = translateText("Votre navigateur ne prend pas en charge l’accès à la caméra.");
+      return;
+    }
+
+    cameraButton.disabled = true;
+    const cameraModal = createModal("Caméra", `
+      <div class="chat-camera">
+        <div class="chat-camera-preview"><video id="chat-camera-preview" autoplay muted playsinline></video></div>
+        <div class="chat-camera-modes" role="group" aria-label="Mode de capture">
+          <button type="button" class="selected" data-camera-mode="photo" aria-pressed="true">${translateText("Photo")}</button>
+          <button type="button" data-camera-mode="video" aria-pressed="false">${translateText("Vidéo")}</button>
+        </div>
+        <p class="chat-camera-hint">${translateText("Les vidéos durent au maximum 60 secondes et ne peuvent pas dépasser 25 Mo.")}</p>
+        <button class="primary-btn chat-camera-capture" id="chat-camera-capture" type="button" disabled>${translateText("Prendre une photo")}</button>
+        <p class="chat-camera-status" id="chat-camera-status" role="status" aria-live="polite"></p>
+      </div>`);
+    cameraModal.classList.add("chat-camera-backdrop");
+    cameraModal.querySelector(".modal").classList.add("chat-camera-modal");
+    cameraModal.querySelector(".modal-grip").remove();
+
+    const preview = cameraModal.querySelector("#chat-camera-preview");
+    const captureButton = cameraModal.querySelector("#chat-camera-capture");
+    const status = cameraModal.querySelector("#chat-camera-status");
+    let cameraStream = null;
+    let selectedMode = "photo";
+    let cameraRecorder = null;
+    let cameraChunks = [];
+    let cameraRecordingTimer = null;
+    let discardCameraRecording = false;
+
+    const stopCameraStream = () => {
+      if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+      preview.srcObject = null;
+    };
+    const closeCamera = () => {
+      if (cameraRecorder && cameraRecorder.state === "recording") {
+        discardCameraRecording = true;
+        cameraRecorder.stop();
+      }
+      if (cameraRecordingTimer) clearTimeout(cameraRecordingTimer);
+      cameraRecordingTimer = null;
+      stopCameraStream();
+      cameraModal.remove();
+      cameraButton.disabled = false;
+      closeCameraModal = null;
+    };
+    closeCameraModal = closeCamera;
+    cameraModal.onclick = event => {
+      if (event.target === cameraModal) closeCamera();
+    };
+    cameraModal.querySelector(".modal-close").onclick = closeCamera;
+
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
+      if (!cameraModal.isConnected) {
+        cameraStream.getTracks().forEach(track => track.stop());
+        cameraButton.disabled = false;
+        return;
+      }
+      preview.srcObject = cameraStream;
+      await preview.play();
+      captureButton.disabled = false;
+    } catch (error) {
+      status.textContent = translateText("Impossible d’accéder à la caméra : ") + error.message;
+      return;
+    }
+
+    const setCameraMode = async mode => {
+      if (mode === selectedMode || !cameraStream) return;
+      if (mode === "video" && !cameraStream.getAudioTracks().length) {
+        stopCameraStream();
+        try {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+            audio: true
+          });
+          preview.srcObject = cameraStream;
+          await preview.play();
+        } catch (error) {
+          try {
+            cameraStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: "environment" } },
+              audio: false
+            });
+            preview.srcObject = cameraStream;
+            await preview.play();
+          } catch (restoreError) {
+            status.textContent = translateText("Impossible d’accéder à la caméra : ") + restoreError.message;
+            captureButton.disabled = true;
+            return;
+          }
+          status.textContent = translateText("L’accès au microphone est nécessaire pour enregistrer une vidéo.");
+          return;
+        }
+      }
+      selectedMode = mode;
+      status.textContent = "";
+      cameraModal.querySelectorAll("[data-camera-mode]").forEach(button => {
+        const selected = button.dataset.cameraMode === mode;
+        button.classList.toggle("selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      });
+      captureButton.textContent = translateText(mode === "photo" ? "Prendre une photo" : "Enregistrer la vidéo");
+    };
+
+    cameraModal.querySelectorAll("[data-camera-mode]").forEach(button => {
+      button.onclick = () => { void setCameraMode(button.dataset.cameraMode); };
+    });
+    captureButton.onclick = () => {
+      if (selectedMode === "photo") {
+        const canvas = document.createElement("canvas");
+        canvas.width = preview.videoWidth;
+        canvas.height = preview.videoHeight;
+        if (!canvas.width || !canvas.height) {
+          status.textContent = translateText("Impossible d’accéder à la caméra : ") + translateText("La caméra n’est pas prête.");
+          return;
+        }
+        const context = canvas.getContext("2d");
+        if (!context) {
+          status.textContent = translateText("Impossible d’envoyer le média : ") + translateText("La photo n’a pas pu être créée.");
+          return;
+        }
+        context.drawImage(preview, 0, 0, canvas.width, canvas.height);
+        status.textContent = translateText("Préparation du média...");
+        canvas.toBlob(blob => {
+          if (!blob) {
+            status.textContent = translateText("Impossible d’envoyer le média : ") + translateText("La photo n’a pas pu être créée.");
+            return;
+          }
+          closeCamera();
+          void sendConversationMedia(conversationId, blob, composeStatus, thread, mediaControls);
+        }, "image/jpeg", 0.9);
+        return;
+      }
+
+      if (cameraRecorder && cameraRecorder.state === "recording") {
+        captureButton.disabled = true;
+        status.textContent = translateText("Préparation du média...");
+        cameraRecorder.stop();
+        return;
+      }
+      if (typeof MediaRecorder === "undefined" || !cameraStream.getAudioTracks().length) {
+        status.textContent = translateText("Le navigateur ne permet pas l’enregistrement vidéo.");
+        return;
+      }
+      const mimeType = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
+        .find(type => typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(type));
+      try {
+        cameraRecorder = mimeType
+          ? new MediaRecorder(cameraStream, { mimeType, videoBitsPerSecond: 1500000, audioBitsPerSecond: 96000 })
+          : new MediaRecorder(cameraStream, { videoBitsPerSecond: 1500000, audioBitsPerSecond: 96000 });
+      } catch (error) {
+        status.textContent = `${translateText("Le navigateur ne permet pas l’enregistrement vidéo.")} ${error.message}`;
+        return;
+      }
+      cameraChunks = [];
+      discardCameraRecording = false;
+      cameraModal.querySelectorAll("[data-camera-mode]").forEach(button => { button.disabled = true; });
+      cameraRecorder.ondataavailable = event => {
+        if (!event.data || !event.data.size) return;
+        cameraChunks.push(event.data);
+        const capturedSize = cameraChunks.reduce((total, chunk) => total + chunk.size, 0);
+        if (capturedSize > maxConversationMediaBytes && cameraRecorder.state === "recording") {
+          status.textContent = translateText("Le fichier dépasse la limite de 25 Mo.");
+          cameraRecorder.stop();
+        }
+      };
+      cameraRecorder.onstop = () => {
+        if (cameraRecordingTimer) clearTimeout(cameraRecordingTimer);
+        cameraRecordingTimer = null;
+        const blob = new Blob(cameraChunks, { type: (cameraRecorder.mimeType || "video/webm").split(";")[0] });
+        cameraChunks = [];
+        cameraRecorder = null;
+        if (discardCameraRecording) {
+          discardCameraRecording = false;
+          return;
+        }
+        if (!blob.size || blob.size > maxConversationMediaBytes) {
+          status.textContent = translateText(blob.size
+            ? "Le fichier dépasse la limite de 25 Mo."
+            : "Le navigateur ne permet pas l’enregistrement vidéo.");
+          captureButton.disabled = false;
+          captureButton.textContent = translateText("Enregistrer la vidéo");
+          cameraModal.querySelectorAll("[data-camera-mode]").forEach(button => { button.disabled = false; });
+          return;
+        }
+        closeCamera();
+        void sendConversationMedia(conversationId, blob, composeStatus, thread, mediaControls);
+      };
+      cameraRecorder.start(1000);
+      captureButton.textContent = translateText("Arrêter et envoyer");
+      status.textContent = translateText("Enregistrement vidéo...");
+      cameraRecordingTimer = setTimeout(() => {
+        if (cameraRecorder && cameraRecorder.state === "recording") cameraRecorder.stop();
+      }, 60000);
+    };
   };
   const startVoiceRecording = async () => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -4366,6 +4681,7 @@ async function openConversation(person, conversationId = null) {
     } else {
       releaseVoiceStream();
     }
+    if (closeCameraModal) closeCameraModal();
     if (recordingClock) clearInterval(recordingClock);
     recordingClock = null;
     document.body.classList.remove("chat-open");
@@ -4428,6 +4744,13 @@ async function openConversation(person, conversationId = null) {
     }
     void startVoiceRecording();
   };
+  attachMediaButton.onclick = () => mediaInput.click();
+  mediaInput.onchange = () => {
+    const [file] = mediaInput.files || [];
+    mediaInput.value = "";
+    if (file) void sendConversationMedia(conversationId, file, composeStatus, thread, mediaControls);
+  };
+  cameraButton.onclick = () => { void openConversationCamera(); };
   modal.querySelector("#chat-compose").onsubmit = async event => {
     event.preventDefault();
     const input = modal.querySelector("#chat-message");
@@ -4487,11 +4810,26 @@ async function loadConversationMessages(conversationId, container) {
       } else {
         bodyMarkup = `<audio class="voice-note-player" controls preload="metadata" aria-label="${escapeHTML(translateText("Note vocale"))}" src="${escapeHTML(signedUrl.signedUrl)}"></audio>`;
       }
+    } else if (message.body.startsWith("media-message:")) {
+      const [, kind, ...pathSegments] = message.body.split(":");
+      const path = pathSegments.join(":");
+      const { data: signedUrl, error: signedUrlError } = await supabaseClient.storage
+        .from("munu-chat-media")
+        .createSignedUrl(path, 86400);
+      if (signedUrlError || !["image", "video"].includes(kind)) {
+        if (signedUrlError) console.error("Could not load conversation media:", signedUrlError);
+        bodyMarkup = `<span>${escapeHTML(translateText("Média indisponible"))}</span>`;
+      } else if (kind === "image") {
+        bodyMarkup = `<img class="chat-image-message" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}" loading="lazy">`;
+      } else {
+        bodyMarkup = `<video class="chat-video-message" controls playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video>`;
+      }
     } else {
       bodyMarkup = escapeHTML(message.body);
     }
     const audioClass = message.body.startsWith("voice-note:") ? "audio-message" : "";
-    return `<div class="message-bubble ${message.sender_id === state.user.id ? "outgoing" : "incoming"} ${audioClass}">
+    const mediaClass = message.body.startsWith("media-message:") ? "media-message" : "";
+    return `<div class="message-bubble ${message.sender_id === state.user.id ? "outgoing" : "incoming"} ${audioClass} ${mediaClass}">
       ${bodyMarkup}
       <small>${new Date(message.created_at).toLocaleTimeString(state.language === "en" ? "en" : "fr", { hour: "2-digit", minute: "2-digit" })}</small>
     </div>`;
@@ -4522,12 +4860,69 @@ function applyTheme() {
   document.documentElement.dataset.theme = state.theme;
 }
 
+async function openFriendPicker(messagesModal) {
+  const picker = createModal("Nouvelle discussion", `
+    <p class="theme-description">${translateText("Choisir un ami")}</p>
+    <div class="friend-picker-list" id="friend-picker-list"><p class="scan-empty-copy">${translateText("Chargement de vos amis...")}</p></div>`);
+  const container = picker.querySelector("#friend-picker-list");
+  const { data, error } = await supabaseClient.rpc("list_my_friends");
+  if (error) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger la liste d’amis : "))}${escapeHTML(error.message)}</p>`;
+    return;
+  }
+  const friends = Array.isArray(data) ? data : [];
+  if (!friends.length) {
+    container.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Ajoutez un ami pour commencer une discussion."))}</p>`;
+    return;
+  }
+  let friendsWithAvatars;
+  try {
+    friendsWithAvatars = await Promise.all(friends.map(async friend => ({
+      ...friend,
+      avatarUrl: await resolveAvatarUrl(friend.avatar_url) || avatar(friend.display_name)
+    })));
+  } catch (avatarError) {
+    container.innerHTML = `<p class="scan-error">${escapeHTML(avatarError.message)}</p>`;
+    return;
+  }
+  if (!picker.isConnected) return;
+  container.innerHTML = friendsWithAvatars.map((friend, index) => `
+    <button class="friend-picker-row" type="button" data-friend-index="${index}">
+      <img src="${escapeHTML(friend.avatarUrl)}" alt="">
+      <strong>${escapeHTML(friend.display_name)}</strong>
+      <span aria-hidden="true">›</span>
+    </button>`).join("");
+  container.querySelectorAll("[data-friend-index]").forEach(button => {
+    button.onclick = () => {
+      const friend = friendsWithAvatars[Number(button.dataset.friendIndex)];
+      if (!friend) return;
+      picker.remove();
+      messagesModal.remove();
+      document.body.classList.remove("chat-open");
+      void openConversation({
+        id: friend.user_id,
+        name: friend.display_name,
+        avatarUrl: friend.avatarUrl,
+        seed: friend.display_name
+      });
+    };
+  });
+}
+
 async function openMessages() {
   const modal = createModal("Messages", '<div id="conversation-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>');
   modal.classList.add("messages-fullscreen");
   modal.querySelector(".modal").classList.add("messages-modal");
   modal.querySelector(".modal-grip").remove();
-  modal.querySelector(".modal-heading").classList.add("messages-header");
+  const header = modal.querySelector(".modal-heading");
+  header.classList.add("messages-header");
+  header.querySelector("h2").remove();
+  header.insertAdjacentHTML("afterbegin", brandMarkup());
+  modal.querySelector(".messages-modal").insertAdjacentHTML("beforeend", `
+    <button class="messages-compose-fab" id="messages-compose" type="button"
+      aria-label="${escapeHTML(translateText("Nouvelle discussion"))}" title="${escapeHTML(translateText("Nouvelle discussion"))}">
+      ${icon("plus", 25)}
+    </button>`);
   document.body.classList.add("chat-open");
   const closeMessages = () => document.body.classList.remove("chat-open");
   modal.querySelector(".modal-close").addEventListener("click", closeMessages);
@@ -4535,6 +4930,7 @@ async function openMessages() {
     if (event.target === modal) closeMessages();
   });
   const container = modal.querySelector("#conversation-list");
+  modal.querySelector("#messages-compose").onclick = () => { void openFriendPicker(modal); };
   const { data, error } = await supabaseClient.rpc("list_my_conversations");
   if (error) {
     container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
