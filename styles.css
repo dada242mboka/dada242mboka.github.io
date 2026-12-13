@@ -632,8 +632,10 @@ button { cursor: pointer; }
 .thread-date { align-self: center; color: var(--muted); font-size: 10px; }
 .message-bubble { max-width: 82%; padding: 9px 12px; border-radius: 16px; font-size: 12px; line-height: 1.4; }
 .message-bubble.audio-message { width: min(280px, 82%); }
-.message-bubble.media-message { max-width: min(82%, 290px); padding: 6px; overflow: hidden; }
-.chat-image-message, .chat-video-message { display: block; width: min(100%, 280px); max-height: 42vh; border-radius: 11px; object-fit: contain; background: rgba(0, 0, 0, .08); }
+.message-bubble.media-message { box-sizing: border-box; width: min(82%, 320px); max-width: min(82%, 320px); min-width: min(82%, 220px); padding: 6px; overflow: hidden; }
+.chat-image-message, .chat-video-message { display: block; width: 100%; min-height: 170px; max-height: 55vh; border-radius: 11px; object-fit: contain; background: rgba(0, 0, 0, .08); }
+.chat-video-message { height: auto; aspect-ratio: 16 / 9; }
+.chat-media-unavailable { width: 100%; min-height: 170px; display: grid; place-items: center; padding: 16px; border-radius: 11px; color: var(--muted); background: rgba(0, 0, 0, .08); text-align: center; }
 .message-bubble.media-message small { padding: 0 4px; }
 .message-bubble small { display: block; margin-top: 4px; font-size: 9px; opacity: .7; text-align: right; }
 .message-bubble.incoming { align-self: flex-start; background: var(--surface); color: var(--ink); border-bottom-left-radius: 5px; }
@@ -667,17 +669,21 @@ button { cursor: pointer; }
 .chat-send-btn:hover { background: var(--green-dark); }
 .chat-send-btn:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
 .chat-compose button:disabled { cursor: not-allowed; opacity: .55; }
-.chat-camera-backdrop { z-index: 120; }
-.chat-camera-modal { width: min(430px, 100%); max-height: min(90vh, 850px); overflow-y: auto; }
-.chat-camera-preview { width: 100%; overflow: hidden; border-radius: 16px; background: #101411; }
-.chat-camera-preview video { display: block; width: 100%; max-height: 58vh; aspect-ratio: 3 / 4; object-fit: cover; }
+.modal-backdrop.chat-camera-backdrop { z-index: 120; display: flex; align-items: stretch; padding: 0; background: #0b0c0b; }
+.chat-camera-backdrop .chat-camera-modal { width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none; display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; border-radius: 0; color: #fff; background: #0b0c0b; }
+.chat-camera-modal .modal-heading { flex: 0 0 auto; margin: 0; padding: max(12px, env(safe-area-inset-top, 0px)) 16px 12px; color: #fff; }
+.chat-camera-modal .modal-heading h2 { color: #fff; }
+.chat-camera-modal .modal-close { color: #fff; background: rgba(255, 255, 255, .12); }
+.chat-camera { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 8px 16px max(16px, env(safe-area-inset-bottom, 0px)); }
+.chat-camera-preview { flex: 1 1 auto; min-height: 0; width: 100%; display: grid; place-items: center; overflow: hidden; border-radius: 16px; background: #101411; }
+.chat-camera-preview video { display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; }
 .chat-camera-modes { display: flex; justify-content: center; gap: 8px; margin: 14px 0 10px; }
-.chat-camera-modes button { min-width: 84px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--cream); font: inherit; font-size: 12px; }
+.chat-camera-modes button { min-width: 84px; padding: 8px 14px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; color: #fff; background: rgba(255, 255, 255, .1); font: inherit; font-size: 12px; }
 .chat-camera-modes button.selected { border-color: var(--green); color: #fff; background: var(--green); }
 .chat-camera-modes button:disabled { opacity: .55; }
-.chat-camera-hint { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.4; text-align: center; }
-.chat-camera-capture { width: 100%; min-height: 46px; }
-.chat-camera-status { min-height: 16px; margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.chat-camera-hint { margin: 0 0 12px; color: rgba(255, 255, 255, .72); font-size: 11px; line-height: 1.4; text-align: center; }
+.chat-camera-capture { flex: 0 0 auto; width: 100%; min-height: 48px; }
+.chat-camera-status { flex: 0 0 auto; min-height: 16px; margin: 8px 0 0; color: rgba(255, 255, 255, .8); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .chat-camera-status:empty { display: none; }
 body.chat-open { overflow: hidden; }
 :root[data-theme="dark"] .message-thread.wallpaper-classic { background: #29332d; }

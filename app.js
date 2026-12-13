@@ -4813,16 +4813,22 @@ async function loadConversationMessages(conversationId, container) {
     } else if (message.body.startsWith("media-message:")) {
       const [, kind, ...pathSegments] = message.body.split(":");
       const path = pathSegments.join(":");
-      const { data: signedUrl, error: signedUrlError } = await supabaseClient.storage
-        .from("munu-chat-media")
-        .createSignedUrl(path, 86400);
-      if (signedUrlError || !["image", "video"].includes(kind)) {
-        if (signedUrlError) console.error("Could not load conversation media:", signedUrlError);
-        bodyMarkup = `<span>${escapeHTML(translateText("Média indisponible"))}</span>`;
-      } else if (kind === "image") {
-        bodyMarkup = `<img class="chat-image-message" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}" loading="lazy">`;
+      if (!path || !["image", "video"].includes(kind)) {
+        bodyMarkup = `<div class="chat-media-unavailable">${escapeHTML(translateText("Média indisponible"))}</div>`;
       } else {
-        bodyMarkup = `<video class="chat-video-message" controls playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video>`;
+        try {
+          const { data: signedUrl, error: signedUrlError } = await supabaseClient.storage
+            .from("munu-chat-media")
+            .createSignedUrl(path, 86400);
+          if (signedUrlError) throw signedUrlError;
+          if (!signedUrl || !signedUrl.signedUrl) throw new Error("No signed media URL was returned.");
+          bodyMarkup = kind === "image"
+            ? `<img class="chat-image-message" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}" loading="lazy">`
+            : `<video class="chat-video-message" controls playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video>`;
+        } catch (mediaError) {
+          console.error("Could not load conversation media:", mediaError);
+          bodyMarkup = `<div class="chat-media-unavailable">${escapeHTML(translateText("Média indisponible"))}</div>`;
+        }
       }
     } else {
       bodyMarkup = escapeHTML(message.body);
@@ -4835,6 +4841,14 @@ async function loadConversationMessages(conversationId, container) {
     </div>`;
   }));
   container.innerHTML = messages.join("") || `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun message. Envoyez le premier !"))}</p>`;
+  container.querySelectorAll(".chat-image-message, .chat-video-message").forEach(media => {
+    media.addEventListener("error", () => {
+      const fallback = document.createElement("div");
+      fallback.className = "chat-media-unavailable";
+      fallback.textContent = translateText("Média indisponible");
+      media.replaceWith(fallback);
+    }, { once: true });
+  });
   container.scrollTop = container.scrollHeight;
 }
 
