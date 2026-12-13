@@ -77,6 +77,8 @@ const state = {
   backgroundLocationLastSyncedPosition: null,
   activeChatChannel: null,
   notificationChannel: null,
+  friendPhotoFeedChannel: null,
+  friendPhotoFeedRequestId: 0,
   notificationHistoryRequestId: 0,
   newsRefreshTimer: null,
   newsPendingRetries: 0,
@@ -388,7 +390,28 @@ const englishText = {
   "Retour au profil": "Back to profile",
   "Chargement de vos amis...": "Loading your friends...",
   "Aucun ami pour le moment.": "No friends yet.",
+  "Photos des amis": "Friends’ photos",
+  "Chargement des photos de vos amis...": "Loading your friends’ photos...",
+  "Aucune nouvelle photo de vos amis.": "No new photos from your friends.",
+  "Impossible de charger les photos de vos amis : ": "Could not load your friends’ photos: ",
+  "Impossible de modifier le j’aime sur cette photo : ": "Could not update the like on this photo: ",
   "Impossible de charger vos amis : ": "Could not load your friends: ",
+  "Nom du compte": "Account name",
+  "E-mail ou numéro du compte": "Account email or phone",
+  "Non renseigné": "Not provided",
+  "Mon compte": "My account",
+  "Voir les informations du compte": "View account information",
+  "Retour aux paramètres": "Back to settings",
+  "Modifier la photo de profil": "Edit profile photo",
+  "Adresse e-mail ou numéro utilisé pour se connecter.": "Email address or phone number used to sign in.",
+  "Le mot de passe actuel ne peut pas être affiché. Vous pouvez toutefois le modifier ici.": "Your current password cannot be displayed. You can change it here.",
+  "Modifier mon mot de passe": "Change my password",
+  "Nouveau mot de passe": "New password",
+  "Confirmer le nouveau mot de passe": "Confirm new password",
+  "Mettre à jour le mot de passe": "Update password",
+  "Enregistrement...": "Saving...",
+  "Votre mot de passe a été modifié.": "Your password has been updated.",
+  "Impossible de modifier le mot de passe : ": "Could not update your password: ",
   "Membre": "Member",
   "Il y a 2 h": "2 hours ago",
   "Il y a 5 h": "5 hours ago",
@@ -1225,6 +1248,7 @@ function dashboard() {
     </main>
   `);
   startNotificationListener();
+  startFriendPhotoFeedListener();
   void refreshMessagesUnreadBadge();
   document.querySelectorAll(".nav-item").forEach(btn => btn.onclick = () => {
     clearViewedProfile();
@@ -1277,6 +1301,7 @@ function renderDashboardView() {
       event.preventDefault();
       searchYouTubeVideos(view);
     };
+    void loadFriendPhotoFeed(view);
     loadNewsFeed(view);
   }
   if (state.dashboardView === "search") {
@@ -1346,11 +1371,237 @@ function menuView() {
       <button class="youtube-search-submit" type="submit" aria-label="Lancer la recherche">${icon("search", 18)}</button>
     </form>
     <section class="youtube-search-results" id="youtube-search-results" aria-live="polite" hidden></section>
+    <section class="friend-photo-section">
+      <div class="view-title"><h2>Photos des amis</h2></div>
+      <div class="friend-photo-feed" id="friend-photo-feed" aria-live="polite">
+        <p class="scan-empty-copy">Chargement des photos de vos amis...</p>
+      </div>
+    </section>
     <div class="view-title"><h2>Actualités</h2></div>
     <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
     <div class="news-feed" id="news-feed" aria-live="polite">
       <p class="scan-empty-copy">Chargement des actualités...</p>
     </div>`;
+}
+
+function renderFriendPhotoPost(post) {
+  const postId = escapeHTML(post.id);
+  const authorName = post.display_name || translateText("Membre");
+  const avatarMarkup = post.avatarUrl
+    ? `<img src="${escapeHTML(post.avatarUrl)}" alt="">`
+    : `<span>${escapeHTML(authorName.slice(0, 1).toUpperCase())}</span>`;
+  const createdAt = Date.parse(post.created_at);
+  const publishedDate = Number.isFinite(createdAt)
+    ? new Date(createdAt).toLocaleString(state.language === "en" ? "en-US" : "fr-FR", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    })
+    : "";
+  const likeCount = Number(post.like_count) || 0;
+  const commentCount = Number(post.comment_count) || 0;
+  const liked = Boolean(post.liked_by_me);
+  return `<article class="news-post friend-photo-post" data-photo-post-id="${postId}">
+    <header class="news-post-header">
+      <span class="news-post-avatar" aria-hidden="true">${avatarMarkup}</span>
+      <div class="news-post-author">
+        <strong>${escapeHTML(authorName)}</strong>
+        ${publishedDate ? `<span>${escapeHTML(publishedDate)}</span>` : ""}
+      </div>
+    </header>
+    <img class="friend-photo-image" src="${escapeHTML(post.imageUrl)}" alt="${escapeHTML(post.caption || "Photo publiée par un ami")}" loading="lazy" decoding="async">
+    ${post.caption ? `<p class="friend-photo-caption">${escapeHTML(post.caption)}</p>` : ""}
+    <div class="news-post-content">
+      <div class="news-post-actions">
+        <button class="news-like-btn friend-photo-like-btn ${liked ? "is-liked" : ""}" type="button"
+          data-post-id="${postId}" data-count="${likeCount}" data-liked="${liked}"
+          aria-pressed="${liked}" aria-label="${liked ? "Retirer le j’aime" : "J’aime"}">
+          <span class="news-heart" aria-hidden="true">♥</span><span class="news-like-count">${likeCount}</span>
+          <span class="news-like-label">${liked ? "Retirer le j’aime" : "J’aime"}</span>
+        </button>
+        <button class="news-comments-toggle friend-photo-comments-toggle" type="button" data-post-id="${postId}"
+          data-count="${commentCount}" aria-expanded="false">
+          <span aria-hidden="true">◯</span><span class="news-comment-count">${commentCount}</span>
+          <span>Commenter</span>
+        </button>
+      </div>
+      <p class="news-post-status" role="status"></p>
+      <section class="news-comments friend-photo-comments" hidden></section>
+    </div>
+  </article>`;
+}
+
+function bindFriendPhotoPostActions(feed) {
+  feed.querySelectorAll(".friend-photo-like-btn").forEach(button => {
+    button.onclick = () => toggleFriendPhotoLike(button);
+  });
+  feed.querySelectorAll(".friend-photo-comments-toggle").forEach(button => {
+    button.onclick = () => toggleFriendPhotoComments(button);
+  });
+}
+
+async function loadFriendPhotoFeed(view) {
+  const feed = view.querySelector("#friend-photo-feed");
+  if (!feed) return;
+  const requestId = ++state.friendPhotoFeedRequestId;
+  feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des photos de vos amis..."))}</p>`;
+  try {
+    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+    const { data: friends, error: friendsError } = await supabaseClient.rpc("list_my_friends");
+    if (friendsError) throw friendsError;
+    if (!Array.isArray(friends)) throw new Error("Le service des amis a renvoyé une réponse invalide.");
+    if (requestId !== state.friendPhotoFeedRequestId || !feed.isConnected) return;
+    const friendById = new Map(friends.map(friend => [String(friend.user_id).toLowerCase(), friend]));
+    const friendIds = [...friendById.keys()];
+    if (!friendIds.length) {
+      feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune nouvelle photo de vos amis."))}</p>`;
+      return;
+    }
+
+    const { data: posts, error: postsError } = await supabaseClient
+      .from("photo_posts")
+      .select("id, user_id, image_path, caption, created_at")
+      .in("user_id", friendIds)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (postsError) throw postsError;
+    if (requestId !== state.friendPhotoFeedRequestId || !feed.isConnected) return;
+    if (!posts || !posts.length) {
+      feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune nouvelle photo de vos amis."))}</p>`;
+      return;
+    }
+
+    const { data: interactions, error: interactionsError } = await supabaseClient.rpc("get_photo_post_interactions", {
+      p_post_ids: posts.map(post => post.id)
+    });
+    if (interactionsError) throw interactionsError;
+    const interactionsById = new Map((interactions || []).map(item => [item.post_id, item]));
+    const friendPosts = await Promise.all(posts.map(async post => {
+      const { data: signedImage, error: imageError } = await supabaseClient.storage
+        .from("munu-photo-posts")
+        .createSignedUrl(post.image_path, 3600);
+      if (imageError) throw imageError;
+      const friend = friendById.get(String(post.user_id).toLowerCase());
+      const displayName = friend && friend.display_name ? friend.display_name : translateText("Membre");
+      return {
+        ...post,
+        imageUrl: signedImage.signedUrl,
+        display_name: displayName,
+        avatarUrl: friend ? await resolveAvatarUrl(friend.avatar_url) || avatar(displayName) : avatar(displayName),
+        ...interactionsById.get(post.id)
+      };
+    }));
+    if (requestId !== state.friendPhotoFeedRequestId || !feed.isConnected) return;
+    feed.innerHTML = friendPosts.map(renderFriendPhotoPost).join("");
+    bindFriendPhotoPostActions(feed);
+    translateDom(feed);
+  } catch (error) {
+    if (requestId === state.friendPhotoFeedRequestId && feed.isConnected) {
+      feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les photos de vos amis : ") + error.message)}</p>`;
+    }
+  }
+}
+
+async function toggleFriendPhotoLike(button) {
+  const postId = button.dataset.postId;
+  const post = button.closest(".friend-photo-post");
+  const status = post.querySelector(".news-post-status");
+  const wasLiked = button.dataset.liked === "true";
+  button.disabled = true;
+  status.textContent = "";
+  try {
+    const query = supabaseClient.from("photo_post_likes");
+    const result = wasLiked
+      ? await query.delete().eq("post_id", postId).eq("user_id", state.user.id)
+      : await query.insert({ post_id: postId, user_id: state.user.id });
+    if (result.error) throw result.error;
+    const liked = !wasLiked;
+    const count = Math.max(0, Number(button.dataset.count) + (liked ? 1 : -1));
+    button.dataset.liked = String(liked);
+    button.dataset.count = String(count);
+    button.setAttribute("aria-pressed", String(liked));
+    button.setAttribute("aria-label", translateText(liked ? "Retirer le j’aime" : "J’aime"));
+    button.classList.toggle("is-liked", liked);
+    button.querySelector(".news-like-count").textContent = String(count);
+    button.querySelector(".news-like-label").textContent = translateText(liked ? "Retirer le j’aime" : "J’aime");
+  } catch (error) {
+    status.textContent = translateText("Impossible de modifier le j’aime sur cette photo : ") + error.message;
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+async function toggleFriendPhotoComments(button) {
+  const panel = button.closest(".friend-photo-post").querySelector(".friend-photo-comments");
+  const isOpen = !panel.hidden;
+  panel.hidden = isOpen;
+  button.setAttribute("aria-expanded", String(!isOpen));
+  if (!isOpen && panel.dataset.loaded !== "true") {
+    await loadFriendPhotoComments(button.dataset.postId, panel);
+  }
+}
+
+async function loadFriendPhotoComments(postId, panel) {
+  panel.dataset.loaded = "false";
+  panel.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des commentaires..."))}</p>`;
+  try {
+    const { data, error } = await supabaseClient.rpc("list_photo_post_comments", { p_post_id: postId });
+    if (error) throw error;
+    const comments = await Promise.all((data || []).map(async comment => ({
+      ...comment,
+      avatarUrl: await resolveAvatarUrl(comment.avatar_url)
+    })));
+    if (!panel.isConnected) return;
+    const commentMarkup = comments.length
+      ? comments.map(comment => {
+        const name = comment.display_name || translateText("Membre");
+        const avatarMarkup = comment.avatarUrl
+          ? `<img class="news-comment-avatar" src="${escapeHTML(comment.avatarUrl)}" alt="">`
+          : `<span class="news-comment-avatar news-avatar-initial">${escapeHTML(name.slice(0, 1).toUpperCase())}</span>`;
+        return `<div class="news-comment">${avatarMarkup}<p><strong>${escapeHTML(name)}</strong> ${escapeHTML(comment.body)}</p></div>`;
+      }).join("")
+      : `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun commentaire pour le moment."))}</p>`;
+    panel.innerHTML = `${commentMarkup}
+      <form class="news-comment-form">
+        <input maxlength="500" placeholder="Écrire un commentaire..." required>
+        <button class="small-btn" type="submit">Envoyer</button>
+      </form>
+      <p class="news-comment-status" role="status"></p>`;
+    panel.dataset.loaded = "true";
+    translateDom(panel);
+    panel.querySelector(".news-comment-form").onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const input = form.querySelector("input");
+      const body = input.value.trim();
+      const submit = form.querySelector("button");
+      const status = panel.querySelector(".news-comment-status");
+      if (!body) return;
+      submit.disabled = true;
+      status.textContent = "";
+      try {
+        const { error: insertError } = await supabaseClient.from("photo_post_comments").insert({
+          post_id: postId,
+          user_id: state.user.id,
+          body
+        });
+        if (insertError) throw insertError;
+        const toggle = panel.closest(".friend-photo-post").querySelector(".friend-photo-comments-toggle");
+        const count = Number(toggle.dataset.count) + 1;
+        toggle.dataset.count = String(count);
+        toggle.querySelector(".news-comment-count").textContent = String(count);
+        await loadFriendPhotoComments(postId, panel);
+      } catch (error) {
+        status.textContent = translateText("Impossible d’ajouter le commentaire : ") + error.message;
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+    };
+  } catch (error) {
+    if (panel.isConnected) {
+      panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires : ") + error.message)}</p>`;
+    }
+  }
 }
 
 async function loadNewsFeed(view) {
@@ -2807,6 +3058,32 @@ function stopNotificationListener() {
   state.notificationChannel = null;
 }
 
+function startFriendPhotoFeedListener() {
+  if (!state.user || !supabaseClient || state.friendPhotoFeedChannel) return;
+  state.friendPhotoFeedChannel = supabaseClient
+    .channel(`munu-friend-photo-feed-${state.user.id}`)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "photo_posts"
+    }, event => {
+      if (!event.new || event.new.user_id === state.user.id || state.dashboardView !== "menu") return;
+      const view = document.querySelector("#view");
+      if (view && view.querySelector("#friend-photo-feed")) void loadFriendPhotoFeed(view);
+    })
+    .subscribe((status, error) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.error("Friend photo feed subscription failed:", error || status);
+      }
+    });
+}
+
+function stopFriendPhotoFeedListener() {
+  if (!state.friendPhotoFeedChannel || !supabaseClient) return;
+  supabaseClient.removeChannel(state.friendPhotoFeedChannel);
+  state.friendPhotoFeedChannel = null;
+}
+
 async function sendFriendRequest(profileId) {
   const profile = state.nearbyProfiles.find(person => person.id === profileId);
   if (profile && profile.locationType === "home_area") {
@@ -3715,7 +3992,13 @@ function openProfileEditor() {
 
 function openProfileSettings() {
   const modal = createModal("Paramètres du profil", `
-    <div class="settings-list">
+    <div class="profile-settings-avatar">
+      <button class="profile-settings-avatar-button" id="open-account-details" type="button">
+        <img src="${escapeHTML(profilePhoto())}" alt="${escapeHTML(translateText("Photo de profil"))}">
+        <span>Voir les informations du compte</span>
+      </button>
+    </div>
+    <div class="settings-list profile-settings-list">
       <button class="settings-theme-link" id="settings-photo">${icon("profile", 20)}<span><strong>Photo de profil</strong><small>Importer une image ou choisir un avatar</small></span><span>›</span></button>
       <label class="setting-row"><span><strong>Visibilité du profil</strong><small>Choisissez qui peut voir votre profil</small></span>
         <select id="profile-visibility">
@@ -3740,6 +4023,7 @@ function openProfileSettings() {
       <button class="settings-theme-link" id="settings-about">${icon("info", 20)}<span><strong>À propos de Munu</strong><small>Version, mentions légales et confidentialité</small></span><span>›</span></button>
       <button class="settings-theme-link" id="settings-signout"><span><strong>Se déconnecter</strong><small>Fermer cette session Munu</small></span><span>›</span></button>
     </div>`);
+  modal.classList.add("profile-settings-fullscreen");
   const visibility = modal.querySelector("#profile-visibility");
   visibility.value = state.profileVisibility;
   visibility.onchange = async () => {
@@ -3851,6 +4135,10 @@ function openProfileSettings() {
       alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
     }
   };
+  modal.querySelector("#open-account-details").onclick = () => {
+    modal.remove();
+    openAccountSettings();
+  };
   modal.querySelector("#settings-photo").onclick = () => {
     modal.remove();
     openProfileEditor();
@@ -3878,6 +4166,81 @@ function openProfileSettings() {
   modal.querySelector("#settings-signout").onclick = async () => {
     modal.remove();
     await signOut();
+  };
+}
+
+function openAccountSettings() {
+  const accountContact = state.user.email || state.user.phone || translateText("Non renseigné");
+  const modal = createModal("Mon compte", `
+    <button class="profile-settings-back" id="account-settings-back" type="button">‹ Retour aux paramètres</button>
+    <div class="profile-settings-avatar">
+      <button class="profile-settings-avatar-button" id="account-photo-edit" type="button">
+        <img src="${escapeHTML(profilePhoto())}" alt="${escapeHTML(translateText("Photo de profil"))}">
+        <span>Modifier la photo de profil</span>
+      </button>
+    </div>
+    <div class="account-details-list">
+      <div class="account-detail-row"><span>Nom du compte</span><strong>${escapeHTML(state.profileName)}</strong></div>
+      <div class="account-detail-row"><span>E-mail ou numéro du compte</span><strong>${escapeHTML(accountContact)}</strong>
+        <span>Adresse e-mail ou numéro utilisé pour se connecter.</span></div>
+      <section class="account-password-section">
+        <h3>Mot de passe</h3>
+        <p class="account-password-mask" aria-label="Mot de passe masqué">••••••••</p>
+        <p>Le mot de passe actuel ne peut pas être affiché. Vous pouvez toutefois le modifier ici.</p>
+        <button class="small-btn" id="account-password-toggle" type="button">Modifier mon mot de passe</button>
+        <form class="account-password-form" id="account-password-form" hidden>
+          <label>Nouveau mot de passe<input name="new-password" type="password" minlength="8" autocomplete="new-password" required></label>
+          <label>Confirmer le nouveau mot de passe<input name="confirm-password" type="password" minlength="8" autocomplete="new-password" required></label>
+          <p class="account-password-status" id="account-password-status" role="status"></p>
+          <button class="primary-btn" type="submit">Mettre à jour le mot de passe</button>
+        </form>
+      </section>
+    </div>`);
+  modal.classList.add("profile-settings-fullscreen");
+  modal.querySelector("#account-settings-back").onclick = () => {
+    modal.remove();
+    openProfileSettings();
+  };
+  modal.querySelector("#account-photo-edit").onclick = () => {
+    modal.remove();
+    openProfileEditor();
+  };
+  const form = modal.querySelector("#account-password-form");
+  const status = modal.querySelector("#account-password-status");
+  const submit = form.querySelector('button[type="submit"]');
+  modal.querySelector("#account-password-toggle").onclick = () => {
+    form.hidden = !form.hidden;
+    if (!form.hidden) form.querySelector('[name="new-password"]').focus();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const newPassword = form.elements["new-password"].value;
+    const confirmation = form.elements["confirm-password"].value;
+    if (newPassword.length < 8) {
+      status.textContent = translateText("Le mot de passe doit contenir au moins 8 caractères.");
+      return;
+    }
+    if (newPassword !== confirmation) {
+      status.textContent = translateText("Les mots de passe ne correspondent pas.");
+      return;
+    }
+    submit.disabled = true;
+    submit.textContent = translateText("Enregistrement...");
+    status.classList.remove("success");
+    status.textContent = "";
+    try {
+      if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+      const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      form.reset();
+      status.classList.add("success");
+      status.textContent = translateText("Votre mot de passe a été modifié.");
+    } catch (error) {
+      status.textContent = translateText("Impossible de modifier le mot de passe : ") + error.message;
+    } finally {
+      submit.disabled = false;
+      submit.textContent = translateText("Mettre à jour le mot de passe");
+    }
   };
 }
 
@@ -3996,6 +4359,7 @@ async function signOut() {
   }
   stopNearbyWatch();
   stopNotificationListener();
+  stopFriendPhotoFeedListener();
   if (state.activeChatChannel) {
     supabaseClient.removeChannel(state.activeChatChannel);
     state.activeChatChannel = null;
