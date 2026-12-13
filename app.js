@@ -4833,9 +4833,12 @@ async function loadConversationMessages(conversationId, container) {
     } else {
       bodyMarkup = escapeHTML(message.body);
     }
-    const audioClass = message.body.startsWith("voice-note:") ? "audio-message" : "";
-    const mediaClass = message.body.startsWith("media-message:") ? "media-message" : "";
-    return `<div class="message-bubble ${message.sender_id === state.user.id ? "outgoing" : "incoming"} ${audioClass} ${mediaClass}">
+    const messageDirection = message.sender_id === state.user.id ? "outgoing" : "incoming";
+    const isMediaMessage = message.body.startsWith("media-message:");
+    const messageClass = isMediaMessage
+      ? `chat-media-message ${messageDirection}`
+      : `message-bubble ${messageDirection} ${message.body.startsWith("voice-note:") ? "audio-message" : ""}`;
+    return `<div class="${messageClass}">
       ${bodyMarkup}
       <small>${new Date(message.created_at).toLocaleTimeString(state.language === "en" ? "en" : "fr", { hour: "2-digit", minute: "2-digit" })}</small>
     </div>`;

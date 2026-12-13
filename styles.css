@@ -632,12 +632,14 @@ button { cursor: pointer; }
 .thread-date { align-self: center; color: var(--muted); font-size: 10px; }
 .message-bubble { max-width: 82%; padding: 9px 12px; border-radius: 16px; font-size: 12px; line-height: 1.4; }
 .message-bubble.audio-message { width: min(280px, 82%); }
-.message-bubble.media-message { box-sizing: border-box; width: 320px; max-width: calc(100% - 12px); min-width: min(220px, 100%); padding: 6px; overflow: hidden; }
-.chat-media-frame, .chat-media-unavailable { box-sizing: border-box; width: 100%; min-height: 190px; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 11px; background: rgba(0, 0, 0, .08); }
+.chat-media-message { box-sizing: border-box; flex: 0 0 auto; width: 320px; max-width: calc(100% - 12px); min-width: 0; display: flex; flex-direction: column; gap: 4px; background: transparent; }
+.chat-media-message.incoming { align-self: flex-start; }
+.chat-media-message.outgoing { align-self: flex-end; }
+.chat-media-message small { align-self: flex-end; padding: 0 4px; color: var(--muted); font-size: 9px; line-height: 1.3; }
+.chat-media-frame, .chat-media-unavailable { box-sizing: border-box; width: 100%; min-height: 220px; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 11px; background: rgba(0, 0, 0, .08); }
 .chat-media-frame { display: grid; place-items: center; }
 .chat-image-message, .chat-video-message { display: block; width: 100%; height: 100%; min-height: 190px; max-height: 55vh; border-radius: 11px; object-fit: contain; }
 .chat-media-unavailable { display: grid; place-items: center; padding: 16px; color: var(--muted); text-align: center; }
-.message-bubble.media-message small { padding: 0 4px; }
 .message-bubble small { display: block; margin-top: 4px; font-size: 9px; opacity: .7; text-align: right; }
 .message-bubble.incoming { align-self: flex-start; background: var(--surface); color: var(--ink); border-bottom-left-radius: 5px; }
 .message-bubble.outgoing { align-self: flex-end; background: var(--green); color: #fff; border-bottom-right-radius: 5px; }
