@@ -4823,8 +4823,8 @@ async function loadConversationMessages(conversationId, container) {
           if (signedUrlError) throw signedUrlError;
           if (!signedUrl || !signedUrl.signedUrl) throw new Error("No signed media URL was returned.");
           bodyMarkup = kind === "image"
-            ? `<img class="chat-image-message" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}" loading="lazy">`
-            : `<video class="chat-video-message" controls playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video>`;
+            ? `<div class="chat-media-frame"><img class="chat-image-message" width="320" height="240" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}"></div>`
+            : `<div class="chat-media-frame"><video class="chat-video-message" width="320" height="240" controls playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video></div>`;
         } catch (mediaError) {
           console.error("Could not load conversation media:", mediaError);
           bodyMarkup = `<div class="chat-media-unavailable">${escapeHTML(translateText("Média indisponible"))}</div>`;
@@ -4846,7 +4846,7 @@ async function loadConversationMessages(conversationId, container) {
       const fallback = document.createElement("div");
       fallback.className = "chat-media-unavailable";
       fallback.textContent = translateText("Média indisponible");
-      media.replaceWith(fallback);
+      media.closest(".chat-media-frame").replaceWith(fallback);
     }, { once: true });
   });
   container.scrollTop = container.scrollHeight;
