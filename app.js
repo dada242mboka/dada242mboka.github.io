@@ -6,6 +6,13 @@ const BACKGROUND_LOCATION_HEARTBEAT_MS = 4 * 60 * 1000;
 const BACKGROUND_LOCATION_MOVE_THRESHOLD_METERS = 50;
 let mediaExpiryToastTimer = null;
 let mediaExpiryToast = null;
+let notificationAudioContext = null;
+const notificationSoundPresets = [
+  { id: "carillon", label: "Carillon", frequencies: [880, 1174], waveform: "sine", interval: 0.14, duration: 0.13, volume: 0.075 },
+  { id: "doux", label: "Doux", frequencies: [659, 784], waveform: "sine", interval: 0.18, duration: 0.16, volume: 0.055 },
+  { id: "clair", label: "Clair", frequencies: [1046, 1318, 1568], waveform: "triangle", interval: 0.11, duration: 0.1, volume: 0.055 },
+  { id: "double", label: "Double", frequencies: [698, 880, 698], waveform: "triangle", interval: 0.11, duration: 0.09, volume: 0.07 }
+];
 
 const savedLanguage = localStorage.getItem("munu-language");
 const languagePromptPending = savedLanguage !== "fr" && savedLanguage !== "en";
@@ -76,6 +83,9 @@ const state = {
   youtubeSearchRequestId: 0,
   youtubeCommentsCache: Object.create(null)
 };
+
+document.addEventListener("pointerdown", unlockNotificationAudio, { once: true });
+document.addEventListener("keydown", unlockNotificationAudio, { once: true });
 
 const englishText = {
   "Munu - Rencontre proche de chez toi": "Munu - Meet people nearby",
@@ -302,8 +312,18 @@ const englishText = {
   "Impossible d’effacer les notifications : ": "Could not clear notifications: ",
   "Notification introuvable.": "Notification not found.",
   "Paramètres des notifications": "Notification settings",
-  "Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.": "Choose which alerts you want to receive while Munu is open.",
+  "Configurez le son des alertes quand Munu est ouvert et les notifications du navigateur en arrière-plan.": "Configure alert sounds while Munu is open and browser notifications in the background.",
   "Notifications du navigateur": "Browser notifications",
+  "Son des notifications": "Notification sound",
+  "Sonnerie": "Tone",
+  "Choisissez le son de vos alertes.": "Choose the sound for your alerts.",
+  "Carillon": "Chime",
+  "Doux": "Soft",
+  "Clair": "Bright",
+  "Double": "Double",
+  "Jouer un son bref pour les nouveaux messages et demandes d’amis quand Munu est ouvert.": "Play a short sound for new messages and friend requests while Munu is open.",
+  "Afficher les alertes système quand Munu est en arrière-plan.": "Show system alerts when Munu is in the background.",
+  "Tester le son": "Test sound",
   "Autoriser les notifications": "Allow notifications",
   "Cliquez pour demander l’autorisation au navigateur.": "Click to request permission from your browser.",
   "Notifications autorisées.": "Notifications are allowed.",
@@ -2635,8 +2655,14 @@ function notificationPreferenceKey() {
 
 function readNotificationPreferences() {
   const key = notificationPreferenceKey();
+  const savedSoundStyle = localStorage.getItem(`${key}-sound-style`);
+  const soundStyle = notificationSoundPresets.some(preset => preset.id === savedSoundStyle)
+    ? savedSoundStyle
+    : notificationSoundPresets[0].id;
   return {
     enabled: localStorage.getItem(`${key}-enabled`) === "true",
+    sound: localStorage.getItem(`${key}-sound`) !== "false",
+    soundStyle,
     friendRequests: localStorage.getItem(`${key}-friend-requests`) !== "false",
     messages: localStorage.getItem(`${key}-messages`) !== "false"
   };
@@ -2645,14 +2671,72 @@ function readNotificationPreferences() {
 function saveNotificationPreferences(preferences) {
   const key = notificationPreferenceKey();
   localStorage.setItem(`${key}-enabled`, String(preferences.enabled));
+  localStorage.setItem(`${key}-sound`, String(preferences.sound));
+  localStorage.setItem(`${key}-sound-style`, preferences.soundStyle);
   localStorage.setItem(`${key}-friend-requests`, String(preferences.friendRequests));
   localStorage.setItem(`${key}-messages`, String(preferences.messages));
 }
 
+function getNotificationAudioContext() {
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) return null;
+  if (!notificationAudioContext || notificationAudioContext.state === "closed") {
+    notificationAudioContext = new AudioContextConstructor();
+  }
+  return notificationAudioContext;
+}
+
+function unlockNotificationAudio() {
+  const context = getNotificationAudioContext();
+  if (context && context.state === "suspended") {
+    void context.resume().catch(error => console.error("Could not resume notification audio:", error));
+  }
+}
+
+function playNotificationTone(context, soundStyle) {
+  const preset = notificationSoundPresets.find(item => item.id === soundStyle) || notificationSoundPresets[0];
+  const startTime = context.currentTime;
+  preset.frequencies.forEach((frequency, index) => {
+    const noteStart = startTime + index * preset.interval;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = preset.waveform;
+    oscillator.frequency.setValueAtTime(frequency, noteStart);
+    gain.gain.setValueAtTime(0.0001, noteStart);
+    gain.gain.exponentialRampToValueAtTime(preset.volume, noteStart + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + preset.duration);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(noteStart);
+    oscillator.stop(noteStart + preset.duration + 0.01);
+  });
+}
+
+function playNotificationSound(type, preview = false) {
+  const preferences = readNotificationPreferences();
+  if (document.hidden || (!preview && (!preferences.sound || !preferences[type]))) return;
+  const context = getNotificationAudioContext();
+  if (!context) {
+    console.warn("Web Audio is not supported; notification sound could not be played.");
+    return;
+  }
+  if (context.state !== "running") {
+    void context.resume()
+      .then(() => {
+        if (!document.hidden) playNotificationTone(context, preferences.soundStyle);
+      })
+      .catch(error => console.error("Could not play notification sound:", error));
+    return;
+  }
+  playNotificationTone(context, preferences.soundStyle);
+}
+
 function showSystemNotification(type) {
   const preferences = readNotificationPreferences();
+  if (!preferences[type]) return;
+  if (!document.hidden) playNotificationSound(type);
   if (typeof Notification === "undefined" || !window.isSecureContext ||
-      !preferences.enabled || !preferences[type] || !document.hidden || Notification.permission !== "granted") return;
+      !preferences.enabled || !document.hidden || Notification.permission !== "granted") return;
 
   const isFriendRequest = type === "friendRequests";
   const notification = new Notification(translateText(isFriendRequest ? "Nouvelle demande d’ami" : "Nouveau message"), {
@@ -3827,40 +3911,50 @@ function openNotificationSettings() {
           ? "Autorisation bloquée dans le navigateur"
           : "Autoriser les notifications";
   const modal = createModal("Paramètres des notifications", `
-    <p class="notification-settings-description">Choisissez les alertes que vous souhaitez recevoir quand Munu est ouvert.</p>
+    <p class="notification-settings-description">Configurez le son des alertes quand Munu est ouvert et les notifications du navigateur en arrière-plan.</p>
     <div class="settings-list notification-settings-list">
       <div class="notification-permission">
         <span id="notification-permission-status" role="status">${permissionMessage}</span>
         <button class="small-btn" id="request-notification-permission" type="button" ${!notificationSupported || !secureContext || Notification.permission !== "default" ? "disabled" : ""}>${permissionButtonLabel}</button>
       </div>
-      <label class="setting-row"><span><strong>Activer les alertes</strong><small>Munu doit rester ouvert pour recevoir ces alertes.</small></span>
+      <label class="setting-row"><span><strong>Notifications du navigateur</strong><small>Afficher les alertes système quand Munu est en arrière-plan.</small></span>
         <input id="notifications-enabled" type="checkbox" class="settings-switch" ${preferences.enabled ? "checked" : ""} ${permissionGranted ? "" : "disabled"}></label>
+      <label class="setting-row"><span><strong>Son des notifications</strong><small>Jouer un son bref pour les nouveaux messages et demandes d’amis quand Munu est ouvert.</small></span>
+        <input id="notifications-sound" type="checkbox" class="settings-switch" ${preferences.sound ? "checked" : ""}></label>
+      <label class="setting-row"><span><strong>Sonnerie</strong><small>Choisissez le son de vos alertes.</small></span>
+        <select id="notification-sound-style">${notificationSoundPresets.map(preset => `<option value="${preset.id}" ${preferences.soundStyle === preset.id ? "selected" : ""}>${escapeHTML(translateText(preset.label))}</option>`).join("")}</select></label>
+      <div class="notification-sound-test"><button class="small-btn" id="test-notification-sound" type="button">Tester le son</button></div>
       <label class="setting-row"><span><strong>Demandes d’amis</strong><small>Recevoir une alerte pour les nouvelles demandes d’amis.</small></span>
-        <input id="notify-friend-requests" type="checkbox" class="settings-switch" ${preferences.friendRequests ? "checked" : ""} ${preferences.enabled ? "" : "disabled"}></label>
+        <input id="notify-friend-requests" type="checkbox" class="settings-switch" ${preferences.friendRequests ? "checked" : ""}></label>
       <label class="setting-row"><span><strong>Messages</strong><small>Recevoir une alerte pour les nouveaux messages.</small></span>
-        <input id="notify-messages" type="checkbox" class="settings-switch" ${preferences.messages ? "checked" : ""} ${preferences.enabled ? "" : "disabled"}></label>
+        <input id="notify-messages" type="checkbox" class="settings-switch" ${preferences.messages ? "checked" : ""}></label>
     </div>`);
   const enabled = modal.querySelector("#notifications-enabled");
+  const sound = modal.querySelector("#notifications-sound");
+  const soundStyle = modal.querySelector("#notification-sound-style");
   const friendRequests = modal.querySelector("#notify-friend-requests");
   const messages = modal.querySelector("#notify-messages");
   const updatePreferences = () => {
     preferences = {
       enabled: enabled.checked,
+      sound: sound.checked,
+      soundStyle: soundStyle.value,
       friendRequests: friendRequests.checked,
       messages: messages.checked
     };
     try {
       saveNotificationPreferences(preferences);
-      friendRequests.disabled = !preferences.enabled;
-      messages.disabled = !preferences.enabled;
       startNotificationListener();
     } catch (error) {
       alert(translateText("Impossible d’enregistrer ce réglage : ") + error.message);
     }
   };
   enabled.onchange = updatePreferences;
+  sound.onchange = updatePreferences;
+  soundStyle.onchange = updatePreferences;
   friendRequests.onchange = updatePreferences;
   messages.onchange = updatePreferences;
+  modal.querySelector("#test-notification-sound").onclick = () => playNotificationSound("messages", true);
   modal.querySelector("#request-notification-permission").onclick = async event => {
     const button = event.currentTarget;
     const status = modal.querySelector("#notification-permission-status");

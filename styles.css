@@ -558,6 +558,7 @@ button { cursor: pointer; }
 .settings-theme-link > span:first-child { color: var(--green-dark); }
 .notification-settings-description { margin: -4px 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .notification-settings-list { display: grid; }
+.notification-sound-test { display: flex; justify-content: flex-end; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .notification-permission { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; border-bottom: 1px solid var(--line); }
 .notification-permission span { min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .notification-permission .small-btn { flex: 0 0 auto; }
