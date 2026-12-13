@@ -3911,6 +3911,7 @@ function openProfileEditor() {
       <label>Bio<textarea name="bio" maxlength="150" rows="3">${escapeHTML(state.profileBio)}</textarea></label>
       <button class="primary-btn" type="submit">Enregistrer les modifications</button>
     </form>`);
+  modal.classList.add("settings-fullscreen");
   const form = modal.querySelector("#profile-edit-form");
   const fileInput = form.querySelector("#profile-image");
   const avatarSelect = form.querySelector("#profile-avatar");
@@ -4023,7 +4024,7 @@ function openProfileSettings() {
       <button class="settings-theme-link" id="settings-about">${icon("info", 20)}<span><strong>À propos de Munu</strong><small>Version, mentions légales et confidentialité</small></span><span>›</span></button>
       <button class="settings-theme-link" id="settings-signout"><span><strong>Se déconnecter</strong><small>Fermer cette session Munu</small></span><span>›</span></button>
     </div>`);
-  modal.classList.add("profile-settings-fullscreen");
+  modal.classList.add("settings-fullscreen");
   const visibility = modal.querySelector("#profile-visibility");
   visibility.value = state.profileVisibility;
   visibility.onchange = async () => {
@@ -4196,7 +4197,7 @@ function openAccountSettings() {
         </form>
       </section>
     </div>`);
-  modal.classList.add("profile-settings-fullscreen");
+  modal.classList.add("settings-fullscreen");
   modal.querySelector("#account-settings-back").onclick = () => {
     modal.remove();
     openProfileSettings();
@@ -4292,6 +4293,7 @@ function openNotificationSettings() {
       <label class="setting-row"><span><strong>Messages</strong><small>Recevoir une alerte pour les nouveaux messages.</small></span>
         <input id="notify-messages" type="checkbox" class="settings-switch" ${preferences.messages ? "checked" : ""}></label>
     </div>`);
+  modal.classList.add("settings-fullscreen");
   const enabled = modal.querySelector("#notifications-enabled");
   const sound = modal.querySelector("#notifications-sound");
   const soundStyle = modal.querySelector("#notification-sound-style");
@@ -4415,6 +4417,8 @@ function openLanguageSettings(firstUse) {
     modal.classList.add("language-first-use");
     modal.querySelector(".modal-close").remove();
     modal.onclick = () => {};
+  } else {
+    modal.classList.add("settings-fullscreen");
   }
   modal.querySelectorAll(".language-choice").forEach(button => button.onclick = () => {
     state.language = button.dataset.language;
@@ -4437,7 +4441,7 @@ function applyLanguageMetadata() {
 }
 
 function openAbout() {
-  createModal("À propos de Munu", `
+  const modal = createModal("À propos de Munu", `
     <header class="about-brand">
       <div class="brand-mark"><img src="image_89973a80.png" alt=""></div>
       <div><h3>Munu</h3><span>Version 1.0.0</span></div>
@@ -4483,6 +4487,7 @@ function openAbout() {
     <p class="legal-draft-notice">Ces informations sont un projet indicatif, pas un avis juridique. Avant le lancement, il faudra les faire vérifier et compléter notamment avec l’entité éditrice officielle, l’hébergeur, les durées de conservation et les traitements réellement mis en place.</p>
     <p class="about-copyright">© 2026 Munu app. Tous droits réservés.</p>
   `);
+  modal.classList.add("settings-fullscreen");
 }
 
 function getConversationWallpaper(conversationId) {
@@ -4702,6 +4707,7 @@ async function openDiscussionSettings() {
   const modal = createModal("Discussions", `
     <p class="theme-description">Choisissez un fond d’écran différent pour chaque conversation.</p>
     <div class="discussion-settings-list" id="discussion-settings-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>`);
+  modal.classList.add("settings-fullscreen");
   const container = modal.querySelector("#discussion-settings-list");
   const { data, error } = await supabaseClient.rpc("list_my_conversations");
   if (error) {
