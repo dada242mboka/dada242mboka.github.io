@@ -4,6 +4,9 @@ const nativeLocationBridge = window.munuNative || null;
 const isNativeMunuApp = Boolean(nativeLocationBridge && nativeLocationBridge.isNative);
 const BACKGROUND_LOCATION_HEARTBEAT_MS = 4 * 60 * 1000;
 const BACKGROUND_LOCATION_MOVE_THRESHOLD_METERS = 50;
+const NEWS_FEED_PAGE_SIZE = 8;
+const FRIEND_PHOTO_PAGE_SIZE = 8;
+const NEWS_CONFLICT_AUTO_DISMISS_MS = 7000;
 let mediaExpiryToastTimer = null;
 let mediaExpiryToast = null;
 let notificationAudioContext = null;
@@ -79,6 +82,8 @@ const state = {
   notificationChannel: null,
   friendPhotoFeedChannel: null,
   friendPhotoFeedRequestId: 0,
+  newsFeedRequestId: 0,
+  newsFeedObserver: null,
   notificationHistoryRequestId: 0,
   newsRefreshTimer: null,
   newsPendingRetries: 0,
@@ -251,6 +256,11 @@ const englishText = {
   "Aucun article n’est disponible pour le moment.": "No articles are available right now.",
   "Aucun centre d’intérêt enregistré sur votre profil.": "No interests saved to your profile.",
   "Certaines rubriques n’ont pas pu être actualisées : ": "Some topics could not be refreshed: ",
+  "Chargement de la suite...": "Loading more...",
+  "Charger la suite": "Load more",
+  "Réessayer": "Retry",
+  "Fin du fil d’actualité.": "You’ve reached the end of your feed.",
+  "Impossible de charger la suite : ": "Could not load more: ",
   "Impossible de charger les actualités : ": "Could not load news: ",
   "La fonction Supabase news-feed n’est pas déployée.": "The Supabase news-feed function is not deployed.",
   "Image indisponible": "Image unavailable",
@@ -416,9 +426,6 @@ const englishText = {
   "Retour au profil": "Back to profile",
   "Chargement de vos amis...": "Loading your friends...",
   "Aucun ami pour le moment.": "No friends yet.",
-  "Photos des amis": "Friends’ photos",
-  "Chargement des photos de vos amis...": "Loading your friends’ photos...",
-  "Aucune nouvelle photo de vos amis.": "No new photos from your friends.",
   "Impossible de charger les photos de vos amis : ": "Could not load your friends’ photos: ",
   "Impossible de modifier le j’aime sur cette photo : ": "Could not update the like on this photo: ",
   "Impossible de charger vos amis : ": "Could not load your friends: ",
@@ -1324,6 +1331,14 @@ function renderDashboardView() {
     clearTimeout(state.newsRefreshTimer);
     state.newsRefreshTimer = null;
   }
+  if (state.dashboardView !== "menu") {
+    state.newsFeedRequestId += 1;
+    state.friendPhotoFeedRequestId += 1;
+    if (state.newsFeedObserver) {
+      state.newsFeedObserver.disconnect();
+      state.newsFeedObserver = null;
+    }
+  }
   const view = document.querySelector("#view");
   if (state.dashboardView === "menu") {
     view.innerHTML = menuView();
@@ -1331,7 +1346,6 @@ function renderDashboardView() {
       event.preventDefault();
       searchYouTubeVideos(view);
     };
-    void loadFriendPhotoFeed(view);
     loadNewsFeed(view);
   }
   if (state.dashboardView === "search") {
@@ -1401,16 +1415,16 @@ function menuView() {
       <button class="youtube-search-submit" type="submit" aria-label="Lancer la recherche">${icon("search", 18)}</button>
     </form>
     <section class="youtube-search-results" id="youtube-search-results" aria-live="polite" hidden></section>
-    <section class="friend-photo-section">
-      <div class="view-title"><h2>Photos des amis</h2></div>
-      <div class="friend-photo-feed" id="friend-photo-feed" aria-live="polite">
-        <p class="scan-empty-copy">Chargement des photos de vos amis...</p>
-      </div>
-    </section>
     <div class="view-title"><h2>Actualités</h2></div>
     <p class="news-intro">Les rubriques choisies dans votre profil sont actualisées automatiquement. Les articles expirent après 24 heures.</p>
     <div class="news-feed" id="news-feed" aria-live="polite">
-      <p class="scan-empty-copy">Chargement des actualités...</p>
+      <div class="news-friend-posts" id="news-friend-posts"></div>
+      <div class="news-topics" id="news-topics"></div>
+      <div class="news-feed-pagination">
+        <p class="news-feed-status scan-empty-copy" id="news-feed-status" role="status">Chargement des actualités...</p>
+        <div class="news-feed-sentinel" id="news-feed-sentinel" aria-hidden="true"></div>
+        <button class="small-btn" id="news-feed-load-more" type="button" hidden>Charger la suite</button>
+      </div>
     </div>`;
 }
 
@@ -1469,65 +1483,70 @@ function bindFriendPhotoPostActions(feed) {
   });
 }
 
-async function loadFriendPhotoFeed(view) {
-  const feed = view.querySelector("#friend-photo-feed");
+async function fetchFriendPhotoPage(offset, pageSize) {
+  if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
+  const { data: friends, error: friendsError } = await supabaseClient.rpc("list_my_friends");
+  if (friendsError) throw friendsError;
+  if (!Array.isArray(friends)) throw new Error("Le service des amis a renvoyé une réponse invalide.");
+
+  const friendById = new Map(friends.map(friend => [String(friend.user_id).toLowerCase(), friend]));
+  const friendIds = [...friendById.keys()];
+  if (!friendIds.length) return { posts: [], hasMore: false };
+
+  const { data: posts, error: postsError } = await supabaseClient
+    .from("photo_posts")
+    .select("id, user_id, image_path, caption, created_at")
+    .in("user_id", friendIds)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + pageSize);
+  if (postsError) throw postsError;
+
+  const rows = posts || [];
+  const hasMore = rows.length > pageSize;
+  const pagePosts = rows.slice(0, pageSize);
+  if (!pagePosts.length) return { posts: [], hasMore: false };
+
+  const { data: interactions, error: interactionsError } = await supabaseClient.rpc("get_photo_post_interactions", {
+    p_post_ids: pagePosts.map(post => post.id)
+  });
+  if (interactionsError) throw interactionsError;
+  const interactionsById = new Map((interactions || []).map(item => [item.post_id, item]));
+  const friendPosts = await Promise.all(pagePosts.map(async post => {
+    const { data: signedImage, error: imageError } = await supabaseClient.storage
+      .from("munu-photo-posts")
+      .createSignedUrl(post.image_path, 3600);
+    if (imageError) throw imageError;
+    const friend = friendById.get(String(post.user_id).toLowerCase());
+    const displayName = friend && friend.display_name ? friend.display_name : translateText("Membre");
+    return {
+      ...post,
+      imageUrl: signedImage.signedUrl,
+      display_name: displayName,
+      avatarUrl: friend ? await resolveAvatarUrl(friend.avatar_url) || avatar(displayName) : avatar(displayName),
+      ...interactionsById.get(post.id)
+    };
+  }));
+  return { posts: friendPosts, hasMore };
+}
+
+async function refreshFriendPhotoPosts(view) {
+  const feed = view.querySelector("#news-friend-posts");
   if (!feed) return;
   const requestId = ++state.friendPhotoFeedRequestId;
-  feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Chargement des photos de vos amis..."))}</p>`;
   try {
-    if (!supabaseClient || !state.user) throw new Error("Vous devez être connecté à Munu.");
-    const { data: friends, error: friendsError } = await supabaseClient.rpc("list_my_friends");
-    if (friendsError) throw friendsError;
-    if (!Array.isArray(friends)) throw new Error("Le service des amis a renvoyé une réponse invalide.");
+    const page = await fetchFriendPhotoPage(0, FRIEND_PHOTO_PAGE_SIZE);
     if (requestId !== state.friendPhotoFeedRequestId || !feed.isConnected) return;
-    const friendById = new Map(friends.map(friend => [String(friend.user_id).toLowerCase(), friend]));
-    const friendIds = [...friendById.keys()];
-    if (!friendIds.length) {
-      feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune nouvelle photo de vos amis."))}</p>`;
-      return;
-    }
-
-    const { data: posts, error: postsError } = await supabaseClient
-      .from("photo_posts")
-      .select("id, user_id, image_path, caption, created_at")
-      .in("user_id", friendIds)
-      .gt("expires_at", new Date().toISOString())
-      .order("created_at", { ascending: false })
-      .limit(30);
-    if (postsError) throw postsError;
-    if (requestId !== state.friendPhotoFeedRequestId || !feed.isConnected) return;
-    if (!posts || !posts.length) {
-      feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText("Aucune nouvelle photo de vos amis."))}</p>`;
-      return;
-    }
-
-    const { data: interactions, error: interactionsError } = await supabaseClient.rpc("get_photo_post_interactions", {
-      p_post_ids: posts.map(post => post.id)
-    });
-    if (interactionsError) throw interactionsError;
-    const interactionsById = new Map((interactions || []).map(item => [item.post_id, item]));
-    const friendPosts = await Promise.all(posts.map(async post => {
-      const { data: signedImage, error: imageError } = await supabaseClient.storage
-        .from("munu-photo-posts")
-        .createSignedUrl(post.image_path, 3600);
-      if (imageError) throw imageError;
-      const friend = friendById.get(String(post.user_id).toLowerCase());
-      const displayName = friend && friend.display_name ? friend.display_name : translateText("Membre");
-      return {
-        ...post,
-        imageUrl: signedImage.signedUrl,
-        display_name: displayName,
-        avatarUrl: friend ? await resolveAvatarUrl(friend.avatar_url) || avatar(displayName) : avatar(displayName),
-        ...interactionsById.get(post.id)
-      };
-    }));
-    if (requestId !== state.friendPhotoFeedRequestId || !feed.isConnected) return;
-    feed.innerHTML = friendPosts.map(renderFriendPhotoPost).join("");
+    feed.innerHTML = page.posts.map(renderFriendPhotoPost).join("");
+    feed.dataset.offset = String(page.posts.length);
+    feed.dataset.hasMore = String(page.hasMore);
     bindFriendPhotoPostActions(feed);
     translateDom(feed);
   } catch (error) {
     if (requestId === state.friendPhotoFeedRequestId && feed.isConnected) {
-      feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les photos de vos amis : ") + error.message)}</p>`;
+      feed.innerHTML = renderNewsFeedError(translateText("Impossible de charger les photos de vos amis : ") + error.message);
+      scheduleNewsConflictDismissal(feed);
     }
   }
 }
@@ -1555,7 +1574,7 @@ async function toggleFriendPhotoLike(button) {
     button.querySelector(".news-like-count").textContent = String(count);
     button.querySelector(".news-like-label").textContent = translateText(liked ? "Retirer le j’aime" : "J’aime");
   } catch (error) {
-    status.textContent = translateText("Impossible de modifier le j’aime sur cette photo : ") + error.message;
+    setNewsFeedStatus(status, translateText("Impossible de modifier le j’aime sur cette photo : ") + error.message);
   } finally {
     if (button.isConnected) button.disabled = false;
   }
@@ -1622,61 +1641,99 @@ async function loadFriendPhotoComments(postId, panel) {
         toggle.querySelector(".news-comment-count").textContent = String(count);
         await loadFriendPhotoComments(postId, panel);
       } catch (error) {
-        status.textContent = translateText("Impossible d’ajouter le commentaire : ") + error.message;
+        setNewsFeedStatus(status, translateText("Impossible d’ajouter le commentaire : ") + error.message);
       } finally {
         if (submit.isConnected) submit.disabled = false;
       }
     };
   } catch (error) {
     if (panel.isConnected) {
-      panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires : ") + error.message)}</p>`;
+      panel.innerHTML = renderNewsFeedError(translateText("Impossible de charger les commentaires : ") + error.message);
+      scheduleNewsConflictDismissal(panel);
     }
   }
 }
 
 async function loadNewsFeed(view) {
   const feed = view.querySelector("#news-feed");
-  if (!feed || !supabaseClient || !state.user) {
-    if (feed) feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + "Vous devez être connecté à Munu.")}</p>`;
+  if (!feed) return;
+  const friendPosts = feed.querySelector("#news-friend-posts");
+  const topics = feed.querySelector("#news-topics");
+  const status = feed.querySelector("#news-feed-status");
+  const requestId = ++state.newsFeedRequestId;
+  const friendRequestId = ++state.friendPhotoFeedRequestId;
+  if (state.newsFeedObserver) {
+    state.newsFeedObserver.disconnect();
+    state.newsFeedObserver = null;
+  }
+  feed.dataset.loadingMore = "true";
+  friendPosts.dataset.offset = "0";
+  friendPosts.dataset.hasMore = "false";
+  topics.dataset.offset = "0";
+  topics.dataset.hasMore = "false";
+  topics.innerHTML = "";
+
+  if (!supabaseClient || !state.user) {
+    topics.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + "Vous devez être connecté à Munu.")}</p>`;
+    status.textContent = "";
+    feed.dataset.loadingMore = "false";
     return;
   }
 
+  status.textContent = translateText("Chargement des actualités...");
   try {
-    const { data, error } = await supabaseClient.functions.invoke("news-feed", {
-      body: { language: state.language }
-    });
+    const friendPromise = fetchFriendPhotoPage(0, FRIEND_PHOTO_PAGE_SIZE).then(
+      page => ({ page }),
+      error => ({ error })
+    );
+    const newsPromise = supabaseClient.functions.invoke("news-feed", {
+      body: { language: state.language, offset: 0, pageSize: NEWS_FEED_PAGE_SIZE, refresh: true }
+    }).then(
+      result => ({ result }),
+      error => ({ error })
+    );
+    const friendResult = await friendPromise;
+    if (!feed.isConnected || requestId !== state.newsFeedRequestId) return;
+    if (friendRequestId === state.friendPhotoFeedRequestId) {
+      if (friendResult.error) {
+        friendPosts.innerHTML = renderNewsFeedError(translateText("Impossible de charger les photos de vos amis : ") + friendResult.error.message);
+        scheduleNewsConflictDismissal(friendPosts);
+      } else {
+        friendPosts.innerHTML = friendResult.page.posts.map(renderFriendPhotoPost).join("");
+        friendPosts.dataset.offset = String(friendResult.page.posts.length);
+        friendPosts.dataset.hasMore = String(friendResult.page.hasMore);
+        bindFriendPhotoPostActions(friendPosts);
+        translateDom(friendPosts);
+      }
+    }
+
+    const newsResult = await newsPromise;
+    if (!feed.isConnected || requestId !== state.newsFeedRequestId) return;
+    if (newsResult.error) throw newsResult.error;
+    const { data, error } = newsResult.result;
     if (error) throw error;
     if (!data || !Array.isArray(data.articles)) {
       throw new Error("Le service d’actualités a renvoyé une réponse invalide.");
     }
-    if (!feed.isConnected) return;
-
-    const articles = data.articles;
-    if (articles.some(article => !article.id)) {
+    if (data.articles.some(article => !article.id)) {
       throw new Error("Les articles ne contiennent pas leur identifiant. Appliquez la mise à jour Supabase.");
     }
-    const { data: interactions, error: interactionsError } = await supabaseClient.rpc("get_news_article_interactions", {
-      p_article_ids: articles.map(article => article.id)
-    });
-    if (interactionsError) throw interactionsError;
-    if (!feed.isConnected) return;
-    const interactionsById = new Map((interactions || []).map(item => [item.article_id, item]));
-    const articlesWithInteractions = articles.map(article => ({
-      ...article,
-      like_count: Number(interactionsById.get(article.id)?.like_count || 0),
-      comment_count: Number(interactionsById.get(article.id)?.comment_count || 0),
-      liked_by_me: Boolean(interactionsById.get(article.id)?.liked_by_me),
-      youtubeStats: data.youtubeStats && article.video_id
-        ? data.youtubeStats[article.video_id] || null
-        : null
-    }));
+
+    const articlesWithInteractions = await hydrateNewsArticles(data.articles, data.youtubeStats);
+    if (!feed.isConnected || requestId !== state.newsFeedRequestId) return;
     const refreshErrors = Array.isArray(data.refreshErrors) ? data.refreshErrors : [];
     const refreshPendingInterests = Array.isArray(data.refreshPendingInterests) ? data.refreshPendingInterests : [];
     const warning = renderNewsRefreshErrors(refreshErrors);
-    if (!articles.length) {
+    if (warning) {
+      topics.insertAdjacentHTML("afterbegin", warning);
+      scheduleNewsConflictDismissal(topics);
+    }
+
+    if (!data.articles.length) {
+      topics.dataset.hasMore = "false";
       if (refreshPendingInterests.length && state.newsPendingRetries < 6) {
         state.newsPendingRetries += 1;
-        feed.innerHTML = `${warning}<p class="scan-empty-copy">${escapeHTML(translateText("Les rubriques s’actualisent. Réessayez dans quelques secondes."))}</p>`;
+        status.textContent = translateText("Les rubriques s’actualisent. Réessayez dans quelques secondes.");
         state.newsRefreshTimer = window.setTimeout(() => {
           state.newsRefreshTimer = null;
           if (state.dashboardView === "menu" && view.isConnected) loadNewsFeed(view);
@@ -1684,41 +1741,208 @@ async function loadNewsFeed(view) {
         return;
       }
       state.newsPendingRetries = 0;
-      if (warning) {
-        feed.innerHTML = `${warning}<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + translateText("Aucun article n’est disponible pour le moment."))}</p>`;
-      } else {
-        const emptyMessage = Array.isArray(data.interests) && !data.interests.length
-          ? "Aucun centre d’intérêt enregistré sur votre profil."
-          : "Aucune actualité récente pour ces centres d’intérêt.";
-        feed.innerHTML = `<p class="scan-empty-copy">${escapeHTML(translateText(emptyMessage))}</p>`;
-      }
+      const emptyMessage = Array.isArray(data.interests) && !data.interests.length
+        ? "Aucun centre d’intérêt enregistré sur votre profil."
+        : "Aucune actualité récente pour ces centres d’intérêt.";
+      status.textContent = translateText(emptyMessage);
       return;
     }
 
     state.newsPendingRetries = 0;
-    feed.innerHTML = `${warning}${renderNewsSections(articlesWithInteractions)}`;
-    bindNewsPostActions(feed);
-    bindYouTubeMedia(feed);
-    feed.querySelectorAll(".news-source-avatar-image").forEach(image => {
-      image.onerror = () => {
-        const fallbackUrl = image.dataset.fallbackSrc;
-        if (fallbackUrl && !image.dataset.fallbackTried) {
-          image.dataset.fallbackTried = "true";
-          image.src = fallbackUrl;
-        } else {
-          image.hidden = true;
-        }
-      };
-    });
-    translateDom(feed);
-    scheduleNewsRefresh(articles, view);
+    appendNewsSections(topics, articlesWithInteractions);
+    topics.dataset.offset = String(data.articles.length);
+    topics.dataset.hasMore = String(data.articles.length === NEWS_FEED_PAGE_SIZE);
+    bindNewsArticleContent(topics);
+    status.textContent = "";
+    scheduleNewsRefresh(data.articles, view);
   } catch (error) {
-    if (feed.isConnected) {
+    if (feed.isConnected && requestId === state.newsFeedRequestId) {
       const response = error && error.context;
       const message = response && response.status === 404
         ? translateText("La fonction Supabase news-feed n’est pas déployée.")
         : `${error.message || "Erreur inconnue."}${response && response.status ? ` (HTTP ${response.status})` : ""}`;
-      feed.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les actualités : ") + message)}</p>`;
+      topics.innerHTML = renderNewsFeedError(translateText("Impossible de charger les actualités : ") + message);
+      scheduleNewsConflictDismissal(topics);
+      topics.dataset.hasMore = "false";
+      status.textContent = "";
+    }
+  } finally {
+    if (feed.isConnected && requestId === state.newsFeedRequestId) {
+      feed.dataset.loadingMore = "false";
+      setupNewsFeedPagination(view, feed);
+    }
+  }
+}
+
+async function hydrateNewsArticles(articles, youtubeStats) {
+  if (!articles.length) return [];
+  const { data: interactions, error } = await supabaseClient.rpc("get_news_article_interactions", {
+    p_article_ids: articles.map(article => article.id)
+  });
+  if (error) throw error;
+  const interactionsById = new Map((interactions || []).map(item => [item.article_id, item]));
+  return articles.map(article => ({
+    ...article,
+    like_count: Number(interactionsById.get(article.id)?.like_count || 0),
+    comment_count: Number(interactionsById.get(article.id)?.comment_count || 0),
+    liked_by_me: Boolean(interactionsById.get(article.id)?.liked_by_me),
+    youtubeStats: youtubeStats && article.video_id ? youtubeStats[article.video_id] || null : null
+  }));
+}
+
+function bindNewsArticleContent(topics) {
+  bindNewsPostActions(topics);
+  bindYouTubeMedia(topics);
+  topics.querySelectorAll(".news-source-avatar-image").forEach(image => {
+    image.onerror = () => {
+      const fallbackUrl = image.dataset.fallbackSrc;
+      if (fallbackUrl && !image.dataset.fallbackTried) {
+        image.dataset.fallbackTried = "true";
+        image.src = fallbackUrl;
+      } else {
+        image.hidden = true;
+      }
+    };
+  });
+  translateDom(topics);
+}
+
+function setupNewsFeedPagination(view, feed) {
+  if (state.newsFeedObserver) {
+    state.newsFeedObserver.disconnect();
+    state.newsFeedObserver = null;
+  }
+  const friendPosts = feed.querySelector("#news-friend-posts");
+  const topics = feed.querySelector("#news-topics");
+  const status = feed.querySelector("#news-feed-status");
+  const sentinel = feed.querySelector("#news-feed-sentinel");
+  const button = feed.querySelector("#news-feed-load-more");
+  const hasMore = friendPosts.dataset.hasMore === "true" || topics.dataset.hasMore === "true";
+  const autoPaused = feed.dataset.autoPaused === "true";
+  if (!hasMore) {
+    button.hidden = true;
+    if (topics.querySelector(".news-topic") || friendPosts.querySelector(".friend-photo-post")) {
+      status.textContent = translateText("Fin du fil d’actualité.");
+    }
+    return;
+  }
+
+  button.onclick = () => {
+    feed.dataset.autoPaused = "false";
+    void loadMoreNewsFeed(view, feed);
+  };
+  if ("IntersectionObserver" in window && !autoPaused) {
+    button.hidden = true;
+    button.textContent = translateText("Charger la suite");
+    state.newsFeedObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void loadMoreNewsFeed(view, feed);
+    }, { rootMargin: "600px 0px" });
+    state.newsFeedObserver.observe(sentinel);
+    return;
+  }
+
+  button.hidden = false;
+  button.disabled = false;
+  button.textContent = translateText(autoPaused ? "Réessayer" : "Charger la suite");
+}
+
+async function loadMoreNewsFeed(view, feed) {
+  if (!feed.isConnected || feed.dataset.loadingMore === "true") return;
+  const friendPosts = feed.querySelector("#news-friend-posts");
+  const topics = feed.querySelector("#news-topics");
+  const status = feed.querySelector("#news-feed-status");
+  const button = feed.querySelector("#news-feed-load-more");
+  const loadFriends = friendPosts.dataset.hasMore === "true";
+  const loadArticles = topics.dataset.hasMore === "true";
+  if (!loadFriends && !loadArticles) {
+    setupNewsFeedPagination(view, feed);
+    return;
+  }
+
+  feed.dataset.loadingMore = "true";
+  if (button) button.disabled = true;
+  status.textContent = translateText("Chargement de la suite...");
+  const friendOffset = Number(friendPosts.dataset.offset) || 0;
+  const articleOffset = Number(topics.dataset.offset) || 0;
+  const friendRequestId = loadFriends
+    ? ++state.friendPhotoFeedRequestId
+    : state.friendPhotoFeedRequestId;
+  const errors = [];
+  try {
+    const [friendResult, newsResult] = await Promise.all([
+      loadFriends
+        ? fetchFriendPhotoPage(friendOffset, FRIEND_PHOTO_PAGE_SIZE).then(
+          page => ({ page }),
+          error => ({ error })
+        )
+        : Promise.resolve(null),
+      loadArticles
+        ? supabaseClient.functions.invoke("news-feed", {
+          body: {
+            language: state.language,
+            offset: articleOffset,
+            pageSize: NEWS_FEED_PAGE_SIZE,
+            refresh: false
+          }
+        }).then(
+          result => ({ result }),
+          error => ({ error })
+        )
+        : Promise.resolve(null)
+    ]);
+    if (!feed.isConnected) return;
+    if (friendResult) {
+      if (friendResult.error) {
+        errors.push(translateText("Impossible de charger les photos de vos amis : ") + friendResult.error.message);
+      } else if (friendRequestId === state.friendPhotoFeedRequestId) {
+        friendPosts.insertAdjacentHTML("beforeend", friendResult.page.posts.map(renderFriendPhotoPost).join(""));
+        friendPosts.dataset.offset = String(friendOffset + friendResult.page.posts.length);
+        friendPosts.dataset.hasMore = String(friendResult.page.hasMore);
+        bindFriendPhotoPostActions(friendPosts);
+        translateDom(friendPosts);
+      }
+    }
+
+    if (newsResult) {
+      if (newsResult.error) {
+        errors.push(translateText("Impossible de charger la suite : ") + newsResult.error.message);
+      } else {
+        const { data, error } = newsResult.result;
+        if (error) throw error;
+        if (!data || !Array.isArray(data.articles)) {
+          throw new Error("Le service d’actualités a renvoyé une réponse invalide.");
+        }
+        if (data.articles.some(article => !article.id)) {
+          throw new Error("Les articles ne contiennent pas leur identifiant. Appliquez la mise à jour Supabase.");
+        }
+        const articlesWithInteractions = await hydrateNewsArticles(data.articles, data.youtubeStats);
+        if (!feed.isConnected) return;
+        if (data.refreshErrors && data.refreshErrors.length) {
+          const warning = renderNewsRefreshErrors(data.refreshErrors);
+          if (warning) {
+            topics.insertAdjacentHTML("afterbegin", warning);
+            scheduleNewsConflictDismissal(topics);
+          }
+        }
+        appendNewsSections(topics, articlesWithInteractions);
+        topics.dataset.offset = String(articleOffset + data.articles.length);
+        topics.dataset.hasMore = String(data.articles.length === NEWS_FEED_PAGE_SIZE);
+        bindNewsArticleContent(topics);
+      }
+    }
+  } catch (error) {
+    errors.push(translateText("Impossible de charger la suite : ") + error.message);
+  } finally {
+    if (feed.isConnected) {
+      feed.dataset.loadingMore = "false";
+      feed.dataset.autoPaused = String(errors.length > 0);
+      if (button) button.disabled = false;
+      const statusMessage = errors.length ? errors.join(" ") : translateText("Fin du fil d’actualité.");
+      setNewsFeedStatus(status, statusMessage);
+      setupNewsFeedPagination(view, feed);
+      if (!errors.length && (friendPosts.dataset.hasMore === "true" || topics.dataset.hasMore === "true")) {
+        status.textContent = "";
+      }
     }
   }
 }
@@ -1739,7 +1963,9 @@ function renderNewsRefreshErrors(errors) {
   if (!errors.length) return "";
   const details = errors.map(item => {
     const interest = translateText(String(item.interest || "Actualités"));
-    return `<li><strong>${escapeHTML(interest)} :</strong> ${escapeHTML(String(item.message || "Erreur d’actualisation."))}</li>`;
+    const message = String(item.message || "Erreur d’actualisation.");
+    const isConflict = /\bconflict\b|\b409\b|duplicate key/i.test(message);
+    return `<li${isConflict ? ' data-news-conflict="true"' : ""}><strong>${escapeHTML(interest)} :</strong> ${escapeHTML(message)}</li>`;
   }).join("");
   return `<aside class="news-warning" role="status">
     <strong>${escapeHTML(translateText("Certaines rubriques n’ont pas pu être actualisées : "))}</strong>
@@ -1747,17 +1973,49 @@ function renderNewsRefreshErrors(errors) {
   </aside>`;
 }
 
-function renderNewsSections(articles) {
-  const sections = new Map();
-  articles.forEach(article => {
-    if (!sections.has(article.interest)) sections.set(article.interest, []);
-    sections.get(article.interest).push(article);
+function renderNewsFeedError(message) {
+  const isConflict = /\bconflict\b|\b409\b|duplicate key/i.test(message);
+  return `<p class="scan-error"${isConflict ? ' data-news-conflict="true"' : ""}>${escapeHTML(message)}</p>`;
+}
+
+function setNewsFeedStatus(status, message) {
+  status.textContent = message;
+  if (/\bconflict\b|\b409\b|duplicate key/i.test(message)) {
+    window.setTimeout(() => {
+      if (status.isConnected && status.textContent === message) status.textContent = "";
+    }, NEWS_CONFLICT_AUTO_DISMISS_MS);
+  }
+}
+
+function scheduleNewsConflictDismissal(root) {
+  root.querySelectorAll("[data-news-conflict='true']").forEach(item => {
+    window.setTimeout(() => {
+      if (!item.isConnected) return;
+      const list = item.closest("ul");
+      const warning = item.closest(".news-warning");
+      item.remove();
+      if (list && !list.querySelector("li") && warning) warning.remove();
+    }, NEWS_CONFLICT_AUTO_DISMISS_MS);
   });
-  return Array.from(sections.entries()).map(([interest, items]) => `
-    <section class="news-topic">
-      <h3>${escapeHTML(translateText(interest))}</h3>
-      <div class="news-cards">${items.slice(0, 3).map(renderNewsArticle).join("")}</div>
-    </section>`).join("");
+}
+
+function appendNewsSections(target, articles) {
+  const sections = new Map(
+    [...target.querySelectorAll(".news-topic")].map(section => [section.dataset.interest, section])
+  );
+  articles.forEach(article => {
+    const interest = String(article.interest || "Actualités");
+    let section = sections.get(interest);
+    if (!section) {
+      section = document.createElement("section");
+      section.className = "news-topic";
+      section.dataset.interest = interest;
+      section.innerHTML = `<h3>${escapeHTML(translateText(interest))}</h3><div class="news-cards"></div>`;
+      target.append(section);
+      sections.set(interest, section);
+    }
+    section.querySelector(".news-cards").insertAdjacentHTML("beforeend", renderNewsArticle(article));
+  });
 }
 
 function renderNewsArticle(article) {
@@ -2055,7 +2313,7 @@ async function toggleNewsLike(button) {
     button.querySelector(".news-like-count").textContent = String(count);
     button.querySelector(".news-like-label").textContent = translateText(liked ? "Retirer le j’aime" : "J’aime");
   } catch (error) {
-    status.textContent = translateText("Impossible de modifier le j’aime sur cette actualité : ") + error.message;
+    setNewsFeedStatus(status, translateText("Impossible de modifier le j’aime sur cette actualité : ") + error.message);
   } finally {
     if (button.isConnected) button.disabled = false;
   }
@@ -2122,13 +2380,14 @@ async function loadNewsComments(articleId, panel) {
         toggle.querySelector(".news-comment-count").textContent = String(count);
         await loadNewsComments(articleId, panel);
       } catch (error) {
-        status.textContent = translateText("Impossible d’ajouter le commentaire : ") + error.message;
+        setNewsFeedStatus(status, translateText("Impossible d’ajouter le commentaire : ") + error.message);
       } finally {
         if (submit.isConnected) submit.disabled = false;
       }
     };
   } catch (error) {
-    panel.innerHTML = `<p class="scan-error">${escapeHTML(translateText("Impossible de charger les commentaires de cette actualité : ") + error.message)}</p>`;
+    panel.innerHTML = renderNewsFeedError(translateText("Impossible de charger les commentaires de cette actualité : ") + error.message);
+    scheduleNewsConflictDismissal(panel);
   }
 }
 
@@ -3105,7 +3364,7 @@ function startFriendPhotoFeedListener() {
     }, event => {
       if (!event.new || event.new.user_id === state.user.id || state.dashboardView !== "menu") return;
       const view = document.querySelector("#view");
-      if (view && view.querySelector("#friend-photo-feed")) void loadFriendPhotoFeed(view);
+      if (view && view.querySelector("#news-friend-posts")) void refreshFriendPhotoPosts(view);
     })
     .subscribe((status, error) => {
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {

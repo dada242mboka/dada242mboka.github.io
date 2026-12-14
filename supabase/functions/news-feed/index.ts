@@ -351,9 +351,23 @@ Deno.serve(async request => {
   const commentsVideoId = typeof requestBody.commentVideoId === "string"
     ? requestBody.commentVideoId
     : "";
+  const requestedOffset = requestBody.offset === undefined ? 0 : requestBody.offset;
+  const requestedPageSize = requestBody.pageSize === undefined ? 8 : requestBody.pageSize;
+  const refreshFeed = requestBody.refresh !== false;
   if (searchQuery.length > 120) {
     return jsonResponse({ error: "Search queries must be 120 characters or fewer." }, 400);
   }
+  if (typeof requestedOffset !== "number" || !Number.isSafeInteger(requestedOffset) || requestedOffset < 0) {
+    return jsonResponse({ error: "Feed offsets must be non-negative integers." }, 400);
+  }
+  if (typeof requestedPageSize !== "number" || !Number.isSafeInteger(requestedPageSize) || requestedPageSize < 1 || requestedPageSize > 24) {
+    return jsonResponse({ error: "Feed page size must be an integer between 1 and 24." }, 400);
+  }
+  if (requestBody.refresh !== undefined && typeof requestBody.refresh !== "boolean") {
+    return jsonResponse({ error: "The refresh option must be a boolean." }, 400);
+  }
+  const feedOffset = requestedOffset;
+  const pageSize = requestedPageSize;
   if (commentsVideoId && !youtubeVideoId(commentsVideoId)) {
     return jsonResponse({ error: "Invalid YouTube video ID." }, 400);
   }
@@ -565,13 +579,16 @@ Deno.serve(async request => {
     }
   }
 
-  for (let index = 0; index < interests.length; index += 3) {
-    await Promise.all(interests.slice(index, index + 3).map(refreshInterest));
+  if (refreshFeed && feedOffset === 0) {
+    for (let index = 0; index < interests.length; index += 3) {
+      await Promise.all(interests.slice(index, index + 3).map(refreshInterest));
+    }
   }
 
   const { data: articles, error: feedError } = await userClient.rpc("get_my_news_feed", {
     p_language: language,
-    p_limit: 100
+    p_limit: pageSize,
+    p_offset: feedOffset
   });
   if (feedError) return jsonResponse({ error: `Could not load news feed: ${feedError.message}` }, 500);
 
