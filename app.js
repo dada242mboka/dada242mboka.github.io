@@ -157,6 +157,32 @@ const englishText = {
   "Choisir un ami": "Choose a friend",
   "Chargement de vos amis...": "Loading your friends...",
   "Ajoutez un ami pour commencer une discussion.": "Add a friend to start a chat.",
+  "Rechercher dans les conversations...": "Search conversations...",
+  "Aucune conversation ne correspond à votre recherche.": "No conversations match your search.",
+  "Aperçu du média": "Media preview",
+  "Options du média": "Media options",
+  "Plus d’options": "More options",
+  "Ouvrir la photo partagée": "Open shared photo",
+  "Ouvrir la vidéo partagée": "Open shared video",
+  "Télécharger": "Download",
+  "Téléchargement démarré.": "Download started.",
+  "Partager": "Share",
+  "Partage terminé.": "Sharing complete.",
+  "Le lien partagé est temporaire (24 heures).": "The shared link is temporary (24 hours).",
+  "Lien temporaire copié (valable 24 heures).": "Temporary link copied (valid for 24 hours).",
+  "Le partage n’est pas pris en charge par ce navigateur.": "Sharing is not supported by this browser.",
+  "Supprimer pour moi": "Delete for me",
+  "Supprimer pour tous": "Delete for everyone",
+  "Supprimer cette photo pour tout le monde ?": "Delete this photo for everyone?",
+  "Supprimer cette vidéo pour tout le monde ?": "Delete this video for everyone?",
+  "Ce média n’est plus disponible.": "This media is no longer available.",
+  "Impossible de supprimer ce média : ": "Could not delete this media: ",
+  "Impossible de masquer ce média : ": "Could not hide this media: ",
+  "Impossible de télécharger ce média : ": "Could not download this media: ",
+  "Impossible de partager ce média : ": "Could not share this media: ",
+  "Le média a été supprimé de la conversation, mais son fichier n’a pas pu être effacé : ": "The media was removed from the conversation, but its file could not be deleted: ",
+  "Ce média a été supprimé.": "This media was deleted.",
+  "Un média a été supprimé": "A media item was deleted",
   "Joindre un média": "Attach media",
   "Ouvrir la caméra": "Open camera",
   "Caméra": "Camera",
@@ -732,6 +758,10 @@ function icon(name, size = 22) {
   const paths = {
     home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>',
+    share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4m-6.6 7 6.6 4.4"/>',
+    trash: '<path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v6m4-6v6"/>',
+    play: '<path d="m7 4 14 8-14 8V4Z"/>',
     bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
     reels: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 8 6 4-6 4zM4 8h16M8 3l3 5m5-5 3 5"/>',
     profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -4621,6 +4651,7 @@ async function sendConversationMedia(conversationId, file, composeStatus, thread
 
 function getConversationPreview(body) {
   if (!body) return translateText("Démarrer la conversation");
+  if (body === "media-deleted") return translateText("Un média a été supprimé");
   if (body.startsWith("voice-note:")) return translateText("Note vocale");
   if (body.startsWith("media-message:image:")) return translateText("Photo partagée");
   if (body.startsWith("media-message:video:")) return translateText("Vidéo partagée");
@@ -4650,7 +4681,8 @@ async function renderConversationList(container, conversations) {
 
   container.innerHTML = people.map(conversation => {
     const unreadCount = Math.max(0, Number(conversation.unread_count) || 0);
-    return `<button class="chat-row" data-conversation="${escapeHTML(conversation.conversation_id)}">
+    const searchText = `${conversation.display_name} ${getConversationPreview(conversation.last_message)}`;
+    return `<button class="chat-row" data-conversation="${escapeHTML(conversation.conversation_id)}" data-search-text="${escapeHTML(searchText)}">
       <img src="${escapeHTML(conversation.avatarUrl)}" alt="">
       <span class="chat-row-copy">
         <strong>${escapeHTML(conversation.display_name)}</strong>
@@ -4659,7 +4691,8 @@ async function renderConversationList(container, conversations) {
       ${unreadCount ? `<span class="chat-unread-count" aria-label="${escapeHTML(translateText("Messages non lus : "))}${unreadCount}">${unreadCount}</span>` : ""}
       <span class="chat-row-chevron" aria-hidden="true">›</span>
     </button>`;
-  }).join("");
+  }).join("") + `<p class="conversation-search-empty scan-empty-copy" hidden>${escapeHTML(translateText("Aucune conversation ne correspond à votre recherche."))}</p>`;
+  filterConversationRows(container);
 
   container.querySelectorAll("[data-conversation]").forEach(button => {
     button.onclick = () => {
@@ -4675,6 +4708,21 @@ async function renderConversationList(container, conversations) {
       }, person.conversation_id);
     };
   });
+}
+
+function filterConversationRows(container) {
+  const searchInput = container.closest(".messages-modal")?.querySelector("#messages-search");
+  const normalize = value => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+  const query = searchInput ? normalize(searchInput.value.trim()) : "";
+  const rows = [...container.querySelectorAll(".chat-row")];
+  let visibleRows = 0;
+  rows.forEach(row => {
+    const matches = !query || normalize(row.dataset.searchText).includes(query);
+    row.hidden = !matches;
+    if (matches) visibleRows += 1;
+  });
+  const emptyState = container.querySelector(".conversation-search-empty");
+  if (emptyState) emptyState.hidden = !query || visibleRows > 0;
 }
 
 function openConversationThemePicker(conversationId, thread) {
@@ -5249,7 +5297,191 @@ async function openConversation(person, conversationId = null) {
       table: "messages",
       filter: `conversation_id=eq.${conversationId}`
     }, () => void loadConversationMessages(conversationId, thread))
+    .on("postgres_changes", {
+      event: "UPDATE",
+      schema: "public",
+      table: "messages",
+      filter: `conversation_id=eq.${conversationId}`
+    }, () => void loadConversationMessages(conversationId, thread))
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "message_deletions",
+      filter: `user_id=eq.${state.user.id}`
+    }, () => void loadConversationMessages(conversationId, thread))
     .subscribe();
+}
+
+function openConversationMediaViewer({ message, kind, path, url, conversationId, thread, composeStatus }) {
+  const isOwner = message.sender_id === state.user.id;
+  const mediaTitle = translateText(kind === "image" ? "Photo partagée" : "Vidéo partagée");
+  const mediaMarkup = kind === "image"
+    ? `<img class="chat-media-viewer-image" src="${escapeHTML(url)}" alt="${escapeHTML(mediaTitle)}">`
+    : `<video class="chat-media-viewer-video" src="${escapeHTML(url)}" controls playsinline autoplay></video>`;
+  const viewer = createModal(translateText("Aperçu du média"), `
+    <div class="chat-media-viewer-stage">${mediaMarkup}</div>
+    <p class="chat-media-viewer-status" role="status" aria-live="polite"></p>`);
+  viewer.classList.add("chat-media-viewer-backdrop");
+  const modal = viewer.querySelector(".modal");
+  modal.classList.add("chat-media-viewer-modal");
+  modal.querySelector(".modal-grip").remove();
+  const header = modal.querySelector(".modal-heading");
+  header.classList.add("chat-media-viewer-header");
+
+  const menuButton = document.createElement("button");
+  menuButton.className = "chat-media-viewer-menu-button";
+  menuButton.type = "button";
+  menuButton.setAttribute("aria-label", translateText("Plus d’options"));
+  menuButton.setAttribute("aria-haspopup", "menu");
+  menuButton.setAttribute("aria-expanded", "false");
+  menuButton.innerHTML = icon("more", 23);
+  const closeButton = header.querySelector(".modal-close");
+  header.insertBefore(menuButton, closeButton);
+
+  const actionMenu = document.createElement("div");
+  actionMenu.className = "chat-media-viewer-menu";
+  actionMenu.setAttribute("role", "menu");
+  actionMenu.setAttribute("aria-label", translateText("Options du média"));
+  actionMenu.hidden = true;
+  const deleteLabel = translateText(isOwner ? "Supprimer pour tous" : "Supprimer pour moi");
+  actionMenu.innerHTML = `
+    <button type="button" role="menuitem" data-media-action="download">${icon("download", 18)}<span>${escapeHTML(translateText("Télécharger"))}</span></button>
+    <button type="button" role="menuitem" data-media-action="share">${icon("share", 18)}<span>${escapeHTML(translateText("Partager"))}</span></button>
+    <button class="danger" type="button" role="menuitem" data-media-action="delete">${icon("trash", 18)}<span>${escapeHTML(deleteLabel)}</span></button>`;
+  header.appendChild(actionMenu);
+
+  const status = modal.querySelector(".chat-media-viewer-status");
+  const video = modal.querySelector(".chat-media-viewer-video");
+  const closeViewer = () => {
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+    viewer.remove();
+  };
+  const hideMenu = () => {
+    actionMenu.hidden = true;
+    menuButton.setAttribute("aria-expanded", "false");
+  };
+  const fileName = path.split("/").pop().replace(/[^a-zA-Z0-9._-]/g, "_")
+    || `munu-${kind}-${Date.now()}.${kind === "image" ? "jpg" : "mp4"}`;
+  const fetchMediaFile = async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.blob();
+  };
+  const downloadMedia = async () => {
+    const blob = await fetchMediaFile();
+    const objectUrl = URL.createObjectURL(blob);
+    const downloadLink = document.createElement("a");
+    downloadLink.href = objectUrl;
+    downloadLink.download = fileName;
+    downloadLink.hidden = true;
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    downloadLink.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    status.textContent = translateText("Téléchargement démarré.");
+  };
+  const shareMedia = async () => {
+    if (typeof navigator.share === "function") {
+      const blob = await fetchMediaFile();
+      const file = new File([blob], fileName, { type: blob.type || (kind === "image" ? "image/jpeg" : "video/mp4") });
+      const shareData = {
+        title: mediaTitle,
+        text: mediaTitle,
+        url
+      };
+      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+        delete shareData.url;
+        shareData.files = [file];
+      }
+      try {
+        await navigator.share(shareData);
+        status.textContent = shareData.files
+          ? translateText("Partage terminé.")
+          : translateText("Le lien partagé est temporaire (24 heures).");
+      } catch (error) {
+        if (error.name !== "AbortError") throw error;
+      }
+      return;
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(url);
+      status.textContent = translateText("Lien temporaire copié (valable 24 heures).");
+      return;
+    }
+    throw new Error(translateText("Le partage n’est pas pris en charge par ce navigateur."));
+  };
+  const deleteMedia = async () => {
+    if (isOwner) {
+      const confirmation = translateText(kind === "image"
+        ? "Supprimer cette photo pour tout le monde ?"
+        : "Supprimer cette vidéo pour tout le monde ?");
+      if (!window.confirm(confirmation)) return;
+      const { data, error } = await supabaseClient.from("messages")
+        .update({ body: "media-deleted" })
+        .eq("id", message.id)
+        .eq("sender_id", state.user.id)
+        .select("id");
+      if (error) throw error;
+      if (!data || !data.length) throw new Error(translateText("Ce média n’est plus disponible."));
+      const { error: storageError } = await supabaseClient.storage.from("munu-chat-media").remove([path]);
+      await loadConversationMessages(conversationId, thread);
+      await refreshMessagesUnreadBadge();
+      closeViewer();
+      if (storageError) {
+        console.error("Could not remove deleted conversation media from storage:", storageError);
+        composeStatus.textContent = translateText("Le média a été supprimé de la conversation, mais son fichier n’a pas pu être effacé : ") + storageError.message;
+      } else {
+        composeStatus.textContent = "";
+      }
+      return;
+    }
+
+    const { error } = await supabaseClient.from("message_deletions").insert({
+      message_id: message.id,
+      user_id: state.user.id
+    });
+    if (error) throw error;
+    await loadConversationMessages(conversationId, thread);
+    closeViewer();
+    composeStatus.textContent = "";
+  };
+  const runAction = async action => {
+    hideMenu();
+    status.textContent = "";
+    try {
+      if (action === "download") await downloadMedia();
+      else if (action === "share") await shareMedia();
+      else if (action === "delete") await deleteMedia();
+    } catch (error) {
+      const actionLabel = action === "delete"
+        ? translateText(isOwner ? "Impossible de supprimer ce média : " : "Impossible de masquer ce média : ")
+        : translateText(action === "download" ? "Impossible de télécharger ce média : " : "Impossible de partager ce média : ");
+      console.error("Could not complete conversation media action:", error);
+      status.textContent = actionLabel + error.message;
+    }
+  };
+
+  menuButton.onclick = () => {
+    const isOpen = !actionMenu.hidden;
+    actionMenu.hidden = isOpen;
+    menuButton.setAttribute("aria-expanded", String(!isOpen));
+  };
+  actionMenu.querySelectorAll("[data-media-action]").forEach(button => {
+    button.onclick = () => { void runAction(button.dataset.mediaAction); };
+  });
+  closeButton.onclick = closeViewer;
+  viewer.onclick = event => {
+    if (event.target === viewer) closeViewer();
+    else if (!header.contains(event.target)) hideMenu();
+  };
+  viewer.addEventListener("keydown", event => {
+    if (event.key === "Escape") closeViewer();
+  });
+  menuButton.focus();
 }
 
 async function loadConversationMessages(conversationId, container) {
@@ -5261,7 +5493,21 @@ async function loadConversationMessages(conversationId, container) {
     container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
     return;
   }
-  const messages = await Promise.all(data.map(async message => {
+  const messageIds = data.map(message => message.id);
+  let hiddenMessageIds = new Set();
+  if (messageIds.length) {
+    const { data: hiddenMessages, error: hiddenError } = await supabaseClient.from("message_deletions")
+      .select("message_id")
+      .eq("user_id", state.user.id)
+      .in("message_id", messageIds);
+    if (hiddenError) {
+      container.innerHTML = `<p class="scan-error">${escapeHTML(hiddenError.message)}</p>`;
+      return;
+    }
+    hiddenMessageIds = new Set(hiddenMessages.map(item => item.message_id));
+  }
+  const visibleMessages = data.filter(message => !hiddenMessageIds.has(message.id));
+  const messages = await Promise.all(visibleMessages.map(async message => {
     let bodyMarkup;
     if (message.body.startsWith("voice-note:")) {
       const path = message.body.slice("voice-note:".length);
@@ -5286,14 +5532,17 @@ async function loadConversationMessages(conversationId, container) {
             .createSignedUrl(path, 86400);
           if (signedUrlError) throw signedUrlError;
           if (!signedUrl || !signedUrl.signedUrl) throw new Error("No signed media URL was returned.");
+          const mediaLabel = translateText(kind === "image" ? "Ouvrir la photo partagée" : "Ouvrir la vidéo partagée");
           bodyMarkup = kind === "image"
-            ? `<div class="chat-media-frame"><img class="chat-image-message" width="320" height="240" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}"></div>`
-            : `<div class="chat-media-frame"><video class="chat-video-message" width="320" height="240" controls playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video></div>`;
+            ? `<button class="chat-media-open" type="button" aria-label="${escapeHTML(mediaLabel)}" data-message-id="${escapeHTML(message.id)}" data-media-kind="${kind}" data-media-path="${escapeHTML(path)}" data-media-url="${escapeHTML(signedUrl.signedUrl)}"><span class="chat-media-frame"><img class="chat-image-message" src="${escapeHTML(signedUrl.signedUrl)}" alt="${escapeHTML(translateText("Photo partagée"))}"></span></button>`
+            : `<button class="chat-media-open" type="button" aria-label="${escapeHTML(mediaLabel)}" data-message-id="${escapeHTML(message.id)}" data-media-kind="${kind}" data-media-path="${escapeHTML(path)}" data-media-url="${escapeHTML(signedUrl.signedUrl)}"><span class="chat-media-frame"><video class="chat-video-message" muted playsinline preload="metadata" src="${escapeHTML(signedUrl.signedUrl)}"></video><span class="chat-media-play">${icon("play", 25)}</span></span></button>`;
         } catch (mediaError) {
           console.error("Could not load conversation media:", mediaError);
           bodyMarkup = `<div class="chat-media-unavailable">${escapeHTML(translateText("Média indisponible"))}</div>`;
         }
       }
+    } else if (message.body === "media-deleted") {
+      bodyMarkup = escapeHTML(translateText("Ce média a été supprimé."));
     } else {
       bodyMarkup = escapeHTML(message.body);
     }
@@ -5308,12 +5557,29 @@ async function loadConversationMessages(conversationId, container) {
     </div>`;
   }));
   container.innerHTML = messages.join("") || `<p class="scan-empty-copy">${escapeHTML(translateText("Aucun message. Envoyez le premier !"))}</p>`;
+  container.querySelectorAll(".chat-media-open").forEach(button => {
+    button.onclick = () => {
+      const message = visibleMessages.find(item => item.id === button.dataset.messageId);
+      if (!message) return;
+      openConversationMediaViewer({
+        message,
+        kind: button.dataset.mediaKind,
+        path: button.dataset.mediaPath,
+        url: button.dataset.mediaUrl,
+        conversationId,
+        thread: container,
+        composeStatus: container.closest(".chat-modal")?.querySelector("#chat-compose-status")
+      });
+    };
+  });
   container.querySelectorAll(".chat-image-message, .chat-video-message").forEach(media => {
     media.addEventListener("error", () => {
       const fallback = document.createElement("div");
       fallback.className = "chat-media-unavailable";
       fallback.textContent = translateText("Média indisponible");
-      media.closest(".chat-media-frame").replaceWith(fallback);
+      const openButton = media.closest(".chat-media-open");
+      if (openButton) openButton.replaceWith(fallback);
+      else media.closest(".chat-media-frame").replaceWith(fallback);
     }, { once: true });
   });
   container.scrollTop = container.scrollHeight;
@@ -5391,7 +5657,14 @@ async function openFriendPicker(messagesModal) {
 }
 
 async function openMessages() {
-  const modal = createModal("Messages", '<div id="conversation-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>');
+  const searchLabel = translateText("Rechercher dans les conversations...");
+  const modal = createModal("Messages", `
+    <label class="messages-searchbar">
+      ${icon("search", 18)}
+      <input id="messages-search" type="search" autocomplete="off"
+        placeholder="${escapeHTML(searchLabel)}" aria-label="${escapeHTML(searchLabel)}">
+    </label>
+    <div id="conversation-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>`);
   modal.classList.add("messages-fullscreen");
   modal.querySelector(".modal").classList.add("messages-modal");
   modal.querySelector(".modal-grip").remove();
@@ -5411,6 +5684,7 @@ async function openMessages() {
     if (event.target === modal) closeMessages();
   });
   const container = modal.querySelector("#conversation-list");
+  modal.querySelector("#messages-search").addEventListener("input", () => filterConversationRows(container));
   modal.querySelector("#messages-compose").onclick = () => { void openFriendPicker(modal); };
   const { data, error } = await supabaseClient.rpc("list_my_conversations");
   if (error) {
