@@ -7,6 +7,7 @@ const BACKGROUND_LOCATION_MOVE_THRESHOLD_METERS = 50;
 const NEWS_FEED_PAGE_SIZE = 8;
 const FRIEND_PHOTO_PAGE_SIZE = 8;
 const NEWS_CONFLICT_AUTO_DISMISS_MS = 7000;
+const MESSAGE_SEARCH_MAX_TERMS = 6;
 let mediaExpiryToastTimer = null;
 let mediaExpiryToast = null;
 let notificationAudioContext = null;
@@ -162,8 +163,12 @@ const englishText = {
   "Choisir un ami": "Choose a friend",
   "Chargement de vos amis...": "Loading your friends...",
   "Ajoutez un ami pour commencer une discussion.": "Add a friend to start a chat.",
-  "Rechercher dans les conversations...": "Search conversations...",
+  "Rechercher un nom ou un mot-clé...": "Search by name or keyword...",
   "Aucune conversation ne correspond à votre recherche.": "No conversations match your search.",
+  "Recherche dans les messages...": "Searching messages...",
+  "Saisissez au moins 2 caractères pour chercher dans les messages.": "Enter at least 2 characters to search messages.",
+  "Impossible de rechercher dans les messages : ": "Could not search messages: ",
+  "Seuls les 6 premiers mots-clés sont recherchés.": "Only the first 6 keywords are searched.",
   "Aperçu du média": "Media preview",
   "Options du média": "Media options",
   "Plus d’options": "More options",
@@ -4975,19 +4980,82 @@ async function renderConversationList(container, conversations) {
   });
 }
 
-function filterConversationRows(container) {
+function filterConversationRows(container, messageMatches = new Set(), isSearchPending = false) {
   const searchInput = container.closest(".messages-modal")?.querySelector("#messages-search");
   const normalize = value => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
   const query = searchInput ? normalize(searchInput.value.trim()) : "";
+  const allTerms = query ? query.split(/\s+/).filter(Boolean) : [];
+  const searchableTerms = allTerms.some(term => term.length >= 2)
+    ? allTerms.filter(term => term.length >= 2).slice(0, MESSAGE_SEARCH_MAX_TERMS)
+    : allTerms;
   const rows = [...container.querySelectorAll(".chat-row")];
   let visibleRows = 0;
   rows.forEach(row => {
-    const matches = !query || normalize(row.dataset.searchText).includes(query);
+    const text = normalize(row.dataset.searchText || "");
+    const matches = !query || searchableTerms.every(term => text.includes(term)) || messageMatches.has(row.dataset.conversation);
     row.hidden = !matches;
     if (matches) visibleRows += 1;
   });
   const emptyState = container.querySelector(".conversation-search-empty");
-  if (emptyState) emptyState.hidden = !query || visibleRows > 0;
+  if (emptyState) emptyState.hidden = !query || visibleRows > 0 || isSearchPending;
+}
+
+function getConversationMessageSearchTerms(query) {
+  return query.trim().split(/\s+/).filter(term => term.length >= 2).slice(0, MESSAGE_SEARCH_MAX_TERMS);
+}
+
+async function searchConversationMessages(terms, conversations) {
+  const allowedConversationIds = new Set(conversations.map(conversation => String(conversation.conversation_id)));
+  if (!terms.length || !allowedConversationIds.size) return new Set();
+
+  const pageSize = 500;
+  let matches = null;
+  for (const term of terms) {
+    const escapedTerm = term.replace(/[\\%_]/g, character => `\\${character}`);
+    const termMatches = new Set();
+    let offset = 0;
+    while (true) {
+      const { data, error } = await supabaseClient.from("messages")
+        .select("id, conversation_id, body")
+        .ilike("body", `%${escapedTerm}%`)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+
+      const page = Array.isArray(data) ? data : [];
+      const messageIds = page.map(message => message.id);
+      let hiddenMessageIds = new Set();
+      if (messageIds.length) {
+        const { data: hiddenMessages, error: hiddenError } = await supabaseClient.from("message_deletions")
+          .select("message_id")
+          .eq("user_id", state.user.id)
+          .in("message_id", messageIds);
+        if (hiddenError) throw hiddenError;
+        hiddenMessageIds = new Set((hiddenMessages || []).map(message => message.message_id));
+      }
+
+      page.forEach(message => {
+        const body = String(message.body || "");
+        const isTextMessage = body !== "media-deleted" &&
+          !body.startsWith("media-message:") &&
+          !body.startsWith("voice-note:");
+        const conversationId = String(message.conversation_id);
+        if (isTextMessage && !hiddenMessageIds.has(message.id) && allowedConversationIds.has(conversationId)) {
+          termMatches.add(conversationId);
+        }
+      });
+
+      if (termMatches.size === allowedConversationIds.size || page.length < pageSize) break;
+      offset += page.length;
+    }
+
+    matches = matches === null
+      ? termMatches
+      : new Set([...matches].filter(conversationId => termMatches.has(conversationId)));
+    if (!matches.size) break;
+  }
+  return matches || new Set();
 }
 
 function openConversationThemePicker(conversationId, thread) {
@@ -5922,13 +5990,14 @@ async function openFriendPicker(messagesModal) {
 }
 
 async function openMessages() {
-  const searchLabel = translateText("Rechercher dans les conversations...");
+  const searchLabel = translateText("Rechercher un nom ou un mot-clé...");
   const modal = createModal("Messages", `
     <label class="messages-searchbar">
       ${icon("search", 18)}
-      <input id="messages-search" type="search" autocomplete="off"
+      <input id="messages-search" type="search" maxlength="120" autocomplete="off"
         placeholder="${escapeHTML(searchLabel)}" aria-label="${escapeHTML(searchLabel)}">
     </label>
+    <p class="messages-search-status" id="conversation-search-status" role="status" aria-live="polite"></p>
     <div id="conversation-list"><p class="scan-empty-copy">Chargement des discussions...</p></div>`);
   modal.classList.add("messages-fullscreen");
   modal.querySelector(".modal").classList.add("messages-modal");
@@ -5943,22 +6012,82 @@ async function openMessages() {
       ${icon("plus", 25)}
     </button>`);
   document.body.classList.add("chat-open");
-  const closeMessages = () => document.body.classList.remove("chat-open");
+  let conversations = [];
+  let conversationsLoaded = false;
+  let messageMatches = new Set();
+  let searchRequestId = 0;
+  let searchTimer = null;
+  const container = modal.querySelector("#conversation-list");
+  const searchInput = modal.querySelector("#messages-search");
+  const searchStatus = modal.querySelector("#conversation-search-status");
+  const closeMessages = () => {
+    if (searchTimer) window.clearTimeout(searchTimer);
+    searchRequestId += 1;
+    document.body.classList.remove("chat-open");
+  };
   modal.querySelector(".modal-close").addEventListener("click", closeMessages);
   modal.addEventListener("click", event => {
     if (event.target === modal) closeMessages();
   });
-  const container = modal.querySelector("#conversation-list");
-  modal.querySelector("#messages-search").addEventListener("input", () => filterConversationRows(container));
+  const searchConversations = () => {
+      if (searchTimer) window.clearTimeout(searchTimer);
+      const requestId = ++searchRequestId;
+      const query = searchInput.value.trim();
+      const terms = getConversationMessageSearchTerms(query);
+      const totalTerms = query.split(/\s+/).filter(term => term.length >= 2).length;
+      const termsTruncated = totalTerms > terms.length;
+      messageMatches = new Set();
+
+      if (!query) {
+        searchStatus.textContent = "";
+        filterConversationRows(container, messageMatches);
+        return;
+      }
+      if (!terms.length) {
+        searchStatus.textContent = translateText("Saisissez au moins 2 caractères pour chercher dans les messages.");
+        filterConversationRows(container, messageMatches);
+        return;
+      }
+      if (!conversationsLoaded) {
+        searchStatus.textContent = translateText("Chargement des discussions...");
+        filterConversationRows(container, messageMatches, true);
+        return;
+      }
+
+      searchStatus.textContent = translateText("Recherche dans les messages...");
+      filterConversationRows(container, messageMatches, true);
+      searchTimer = window.setTimeout(async () => {
+        try {
+          const matches = await searchConversationMessages(terms, conversations);
+          if (requestId !== searchRequestId || !container.isConnected) return;
+          messageMatches = matches;
+          filterConversationRows(container, messageMatches);
+          searchStatus.textContent = termsTruncated
+            ? translateText("Seuls les 6 premiers mots-clés sont recherchés.")
+            : "";
+        } catch (error) {
+          if (requestId !== searchRequestId || !container.isConnected) return;
+          filterConversationRows(container, messageMatches);
+          searchStatus.textContent = translateText("Impossible de rechercher dans les messages : ") + error.message;
+        }
+      }, 300);
+  };
+  searchInput.addEventListener("input", searchConversations);
   modal.querySelector("#messages-compose").onclick = () => { void openFriendPicker(modal); };
   const { data, error } = await supabaseClient.rpc("list_my_conversations");
   if (error) {
+    if (!container.isConnected) return;
     container.innerHTML = `<p class="scan-error">${escapeHTML(error.message)}</p>`;
+    conversationsLoaded = true;
+    searchStatus.textContent = "";
     return;
   }
-  const conversations = Array.isArray(data) ? data : [];
+  if (!container.isConnected) return;
+  conversations = Array.isArray(data) ? data : [];
+  conversationsLoaded = true;
   updateMessagesUnreadBadge(conversations);
   await renderConversationList(container, conversations);
+  if (searchInput.value.trim()) searchConversations();
 }
 
 async function initializeMunu() {
