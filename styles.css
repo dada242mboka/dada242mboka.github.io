@@ -322,7 +322,18 @@ button { cursor: pointer; }
   position: relative; overflow: hidden; border: 1px solid var(--line); margin-bottom: 14px;
 }
 .scan-map-prompt { position: absolute; inset: 0; display: grid; place-items: center; padding: 28px; color: var(--muted); font-size: 13px; text-align: center; }
-.user-pulse { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; background: var(--green); border: 4px solid white; border-radius: 50%; box-shadow: 0 0 0 15px rgba(47,125,87,.12); transform: translate(-50%, -50%); z-index: 3; }
+.user-map-card { position: absolute; top: 50%; left: 50%; z-index: 3; width: 82px; height: 104px; transform-style: preserve-3d; transform: translate(-50%, -50%) perspective(560px) rotateX(12deg) rotateY(-14deg) rotateZ(-4deg); animation: user-map-card-float 4s ease-in-out infinite; pointer-events: none; }
+.user-map-card-depth { position: absolute; inset: 5px 3px 2px 7px; border: 1px solid rgba(255, 255, 255, .6); border-radius: 19px; background: linear-gradient(145deg, #8ecaa1, #4e8f65); box-shadow: 0 12px 20px rgba(27, 65, 43, .22); transform: translate3d(0, 7px, -10px) rotateZ(5deg); }
+.user-map-card-surface { position: absolute; inset: 0; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; gap: 3px; padding: 7px; border: 1px solid rgba(255, 255, 255, .94); border-radius: 18px; background: linear-gradient(145deg, rgba(255, 255, 255, .98), rgba(226, 239, 229, .92)); box-shadow: 0 10px 24px rgba(27, 65, 43, .2), inset 0 1px 0 #fff; transform: translateZ(10px); }
+.user-map-card-surface img { display: block; width: 58px; height: 58px; border: 3px solid #fff; border-radius: 50%; object-fit: cover; background: var(--sage); box-shadow: 0 4px 10px rgba(35, 75, 49, .24); transform: translateZ(14px); }
+.user-map-card-surface span { width: 100%; overflow: hidden; padding: 3px 6px; border-radius: 999px; color: #254a34; background: rgba(255, 255, 255, .78); font-size: 9px; font-weight: 800; text-align: center; text-overflow: ellipsis; white-space: nowrap; transform: translateZ(8px); }
+@keyframes user-map-card-float {
+  0%, 100% { transform: translate(-50%, -50%) perspective(560px) rotateX(12deg) rotateY(-14deg) rotateZ(-4deg) translateY(0); }
+  50% { transform: translate(-50%, -50%) perspective(560px) rotateX(8deg) rotateY(-9deg) rotateZ(-2deg) translateY(-5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .user-map-card { animation: none; }
+}
 .map-avatar { position: absolute; width: 48px; height: 48px; border-radius: 50%; border: 3px solid white; box-shadow: var(--shadow); }
 .demo-profiles-note { margin: 0 0 8px; text-align: center; }
 .profile-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

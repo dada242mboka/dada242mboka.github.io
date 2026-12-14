@@ -2160,7 +2160,13 @@ function searchView() {
       ${state.location ? `<p class="scan-result-count" role="status">${countLabel}</p>` : `<p class="scan-empty-copy">Activez la localisation pour rechercher des profils dans un rayon de 2 km.</p>`}
     </section>
     <div class="scan-map">
-      ${state.location ? '<div class="user-pulse" aria-label="Votre position"></div>' : '<div class="scan-map-prompt">Votre position apparaîtra ici après autorisation.</div>'}
+      ${state.location ? `<div class="user-map-card" role="img" aria-label="${escapeHTML(translateText("Votre position"))} : ${escapeHTML(state.profileName)}">
+        <span class="user-map-card-depth" aria-hidden="true"></span>
+        <div class="user-map-card-surface">
+          <img src="${escapeHTML(profilePhoto())}" alt="">
+          <span>${escapeHTML(state.profileName)}</span>
+        </div>
+      </div>` : '<div class="scan-map-prompt">Votre position apparaîtra ici après autorisation.</div>'}
       ${markers}
     </div>
     ${state.location ? `<div class="profile-strip">${state.nearbyProfiles.map(person => `
